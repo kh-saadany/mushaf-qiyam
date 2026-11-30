@@ -1016,7 +1016,10 @@ object QuranVocabularyFilter {
 
         consecutiveMismatches = 0
         lastMatchedSpeechTimeMs = System.currentTimeMillis()
-        lastPointerLockTimeMs = 0L
+        // NOTE: Do NOT reset lastPointerLockTimeMs here. It is set only by resetPointerToSurahAyah()
+        // and resetPointerToVerse() (explicit lock events). Resetting it on every successful tracking
+        // frame would disable the 40-second isPostLockGracePeriod guard in Auto-Recovery, allowing
+        // backward jumps immediately after any inter-ayah silence gap.
 
         val bestEndJ = effectiveAlignResult.endJ
 

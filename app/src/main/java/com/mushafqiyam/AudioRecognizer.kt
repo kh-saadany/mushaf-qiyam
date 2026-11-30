@@ -365,7 +365,9 @@ class AudioRecognizer(private val context: Context) {
                     try {
                         val now = System.currentTimeMillis()
                         // Thermal gate: cool down CPU during complete silence (bowing/prostrating)
-                        if (now - lastSpeechTimestampMs > 1500L) {
+                        // Threshold raised to 2500ms to match the silence gate (3500ms) and avoid
+                        // the inference thread sleeping while the capture thread is still feeding audio.
+                        if (now - lastSpeechTimestampMs > 2500L) {
                             Thread.sleep(80)
                             continue
                         }
@@ -466,7 +468,9 @@ class AudioRecognizer(private val context: Context) {
                             }
 
                             val silenceDurationMs = now - lastSpeechTimestampMs
-                            if (silenceDurationMs <= 2000L) {
+                            // Silence gate raised from 2000ms to 3500ms to accommodate natural
+                            // Quranic pauses between ayahs (Basmala, breath, tajweed stops).
+                            if (silenceDurationMs <= 3500L) {
                                 // Active speech or post-speech trailing silence (< 2.0s): feed C++ kaldi fbank
                                 val samplesToFeed = if (readSamples == floatSamples.size) floatSamples else floatSamples.copyOf(readSamples)
                                 synchronized(streamLock) {
@@ -477,7 +481,7 @@ class AudioRecognizer(private val context: Context) {
                                     }
                                 }
                             } else {
-                                // Prolonged silence (> 2.0s): STOP feeding acceptWaveform to prevent unbounded C++ Fbank accumulation!
+                                // Prolonged silence (> 3.5s): STOP feeding acceptWaveform to prevent unbounded C++ Fbank accumulation!
                                 // Reset the native stream ONCE to start fresh on next speech onset.
                                 if (!streamClearedForSilence) {
                                     synchronized(streamLock) {
@@ -493,7 +497,7 @@ class AudioRecognizer(private val context: Context) {
                                     }
                                     lastEmittedProjected = ""
                                     streamClearedForSilence = true
-                                    AppLogger.i(TAG, "Thermal/Silence gate: prolonged silence (>2s), stopped feeding Fbank & reset stream")
+                                    AppLogger.i(TAG, "Thermal/Silence gate: prolonged silence (>3.5s), stopped feeding Fbank & reset stream")
                                 }
                             }
                         }

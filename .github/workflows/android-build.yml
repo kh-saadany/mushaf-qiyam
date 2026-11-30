@@ -148,14 +148,14 @@ jobs:
           echo "WARNING: Keystore not found! APK may remain signed with debug cert."
         fi
 
-        VERSION=$(grep 'versionName =' app/build.gradle.kts | sed 's/.*versionName = "\(.*\)".*/\1/')
+        VERSION=$(grep 'versionName =' app/build.gradle.kts | head -n 1 | awk -F'"' '{print $2}')
         echo "Extracted App Version: $VERSION"
 
         if [[ "$COMMIT_MSG" == *"[full]"* ]]; then
-          echo "Packaging Full Release APK..."
+          echo "Packaging Full Release APK (v${VERSION})..."
           mv "$RAW_APK" "app/build/outputs/apk/release/mushaf-qiyam-v${VERSION}-full.apk"
         else
-          echo "Packaging Lite Release APK..."
+          echo "Packaging Lite Release APK (v${VERSION})..."
           mv "$RAW_APK" "app/build/outputs/apk/release/mushaf-qiyam-v${VERSION}-lite.apk"
         fi
 
@@ -171,18 +171,17 @@ jobs:
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         artifacts: "app/build/outputs/apk/release/*.apk"
-        tag: "v0.7.5.5"
-        name: "مصحف القيام — V0.7.5.5 (Audio JNI Hardening & Crash Diagnostics Hotfix)"
+        tag: "v0.7.6.0"
+        name: "مصحف القيام — V0.7.6.0 (Offline Quran Search & In-App Update Checker)"
         allowUpdates: true
         recreate: true
         body: |
-          ### مصحف القيام — تحديث V0.7.5.5 [lite]
+          ### مصحف القيام — تحديث V0.7.6.0 [lite]
 
-          1. **إصلاح أمان الذاكرة وتراكم عينات الصوت (Silence Kaldi Fbank Drain):** إيقاف تمرير عينات الصوت إلى `acceptWaveform` فور استمرار الصمت أكثر من ثانيتين وتصفير المسار لمنع انفجار ذاكرة Fbank عند استيقاظ خيط الاستدلال مع أول كلمة.
-          2. **حماية مسار الاستدعاء الأصلي وقفل الخيوط (`streamLock` Discipline):** قراءة `currentStream` و`recognizer` حصرياً داخل قفل التزامن لمنع أي تداخل أو وصول لذاكرة محررة (Use-After-Free) في مكتبات C++.
-          3. **التقاط أخطاء الذاكرة الأصلية (Native Exit Diagnostics):** الاستعلام عن أسباب خروج العملية عبر `ApplicationExitInfo` على Android 11+ لالتقاط إشارات `SIGSEGV` و`SIGABRT` وحالات الذاكرة المنخفضة وعرضها في نافذة تقرير قابلة للنسخ.
-          4. **الدرع البرمجي العام وحفظ السجل (`CrashHandler`):** التقاط كافة الاستثناءات غير المعالجة وتغليف استدعاءات `Looper` و`handlePartialResult` بكتل حماية وحفظ الـ Stack Trace على القرص مع زر نسخ بلمسة واحدة.
-          5. **منع ضغط أصول النماذج (AAPT2 No-Compress):** حظر ضغط ملفات `onnx` و`txt` في الـ APK لضمان قراءة الذاكرة المتوافقة مع أجهزة سامسونج وAndroid 14+.
+          1. **محرك البحث القرآني بالتطبيع المزدوج (Dual-Form Search):** بحث نصي فوري بدون إنترنت في كامل آيات المصحف (6,236 آية) مع دعم الرسمين الإملائي والعثماني والألف الخنجرية وتظليل النتائج بالنص العثماني المشكّل.
+          2. **البحث الصوتي في المصحف (Offline Voice Search):** قراءة الآية أو جزء منها بالصوت للبحث عنها محلياً وعرض كافة الآيات المتطابقة دون أي انتقال تلقائي، مع تجميد النتائج للتصفح واختيار الآية يدوياً.
+          3. **فاحص التحديثات الآمن (In-App Update Checker):** فحص التحديثات مباشرة من شاشة الإعدادات وفق بروتوكول البوابات الأربع (4-Gate Pipeline) والتحميل الآمن دون أذونات حساسة.
+          4. **تحصين الصوت وتشخيص الأعطال (v0.7.5.5 Hotfix):** يشمل كافة إصلاحات استقرار محرك الصوت ومنع تراكم عينات الصمت ونظام `CrashHandler` لالتقاط أعطال Kotlin وNative C++.
 
 
 

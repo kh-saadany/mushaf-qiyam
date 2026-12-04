@@ -82,6 +82,7 @@ jobs:
         curl -L --retry 5 -o app/libs/sherpa-onnx-1.13.4.aar "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-1.13.4.aar?download=true"
         mkdir -p app/src/main/assets/tilawa_model
         cp -f assets/quran-pages.json app/src/main/assets/quran-pages.json
+        cp -f assets/quran-imlaei.tsv app/src/main/assets/quran-imlaei.tsv
         cp -f assets/ayah-boxes.json app/src/main/assets/ayah-boxes.json
         COMMIT_MSG=$(git log -1 --pretty=%B)
         HF_AUTH=""
@@ -171,18 +172,16 @@ jobs:
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         artifacts: "app/build/outputs/apk/release/*.apk"
-        tag: "v0.7.6.1"
-        name: "مصحف القيام — V0.7.6.1 (Silence Gate Hotfix)"
+        tag: "v0.7.7.0"
+        name: "مصحف القيام — V0.7.7.0 (Quran Android Search & Recent History)"
         allowUpdates: true
         recreate: true
         body: |
-          ### مصحف القيام — تحديث V0.7.6.1 [lite]
+          ### مصحف القيام — تحديث V0.7.7.0 [full]
 
-          **إصلاح عاجل: تجميد مؤشر التتبع الصوتي**
-
-          1. **رفع حد الصمت من 2.0ث إلى 3.5ث:** يستوعب الوقفات الطبيعية بين الآيات (البسملة، الترتيل، التدبر) دون إعادة تعيين محرك C++ وسط التلاوة.
-          2. **رفع حد البوابة الحرارية من 1.5ث إلى 2.5ث:** يتسق مع حد الصمت الجديد ويمنع نوم thread الاستدلال بينما thread التقاط الصوت لا يزال يُغذّي البيانات.
-          3. **إصلاح `lastPointerLockTimeMs`:** إزالة التصفير التلقائي بعد كل frame تتبع ناجح؛ يُحافظ على حماية الـ 40 ثانية (isPostLockGracePeriod) ويمنع Auto-Recovery من الانطلاق خلف كل صمت بين آيتين.
+          1. **محرك البحث الإملائي القياسي (مقتبس من قرآن أندرويد):** دمج النص الإملائي الرسمي (`quran-imlaei.tsv` من `quran.ar.db`) مع محاذاة التظليل على النص العثماني لحل البحث في الكلمات ذات الرسم الخاص مثل: "الليل"، "داوود"، "إبراهيم"، "النبيين"، "يا أيها"، "اللاتي"، "اللائي"، "تسألوا"، و"السماء".
+          2. **سجل عمليات البحث الأخيرة:** استبدال الاقتراحات الثابتة بآخر 5 عمليات بحث قام بها المستخدم (حفظ تلقائي بعد انتهاء الكتابة النصية، وحفظ العبارة النظيفة للآية المختارة بعد البحث الصوتي فقط)، مع إمكانية حذف عنصر أو مسح السجل.
+          3. **النسخة الكاملة [full]:** تتضمن صفحات المصحف (604 صفحة) ونموذج التتبع الصوتي Zipformer2-CTC مدمجاً للعمل دون إنترنت.
 
 
 

@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MushafQiyam"
-        const val APP_VERSION = "0.7.6.1"
+        const val APP_VERSION = "0.7.7.0"
     }
 
     private var audioRecognizer: AudioRecognizer? = null

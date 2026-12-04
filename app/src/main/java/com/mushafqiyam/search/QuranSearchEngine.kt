@@ -1,6 +1,10 @@
 package com.mushafqiyam.search
 
+import android.content.Context
+import com.mushafqiyam.AppLogger
 import com.mushafqiyam.MushafPageRepository
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import kotlin.system.measureTimeMillis
 
 data class SearchVerseEntry(
@@ -10,6 +14,7 @@ data class SearchVerseEntry(
     val page: Int,
     val surahName: String,
     val uthmaniText: String,
+    val imlaeiText: String,
     val normalizedImlai: String,
     val normalizedUthmani: String
 )
@@ -30,29 +35,95 @@ data class SearchResponse(
 
 object QuranSearchEngine {
 
+    private const val TAG = "QuranSearchEngine"
+    private const val IMLAEI_ASSET_FILE = "quran-imlaei.tsv"
+    private const val IMLAEI_BASMALLAH = "بسم الله الرحمن الرحيم "
+
     @Volatile
     private var isIndexed = false
 
+    @Volatile
     private var indexedVerses: Array<SearchVerseEntry> = emptyArray()
+
+    @Volatile
+    private var surahAyahToEntryIndex: Map<Int, Int> = emptyMap()
 
     private val lock = Any()
 
     val isReady: Boolean
         get() = isIndexed
 
+    internal fun resetForTesting() {
+        synchronized(lock) {
+            isIndexed = false
+            indexedVerses = emptyArray()
+            surahAyahToEntryIndex = emptyMap()
+        }
+    }
+
+    /**
+     * Loads the authoritative standard Imla'i verse map extracted from Quran Android (`quran.ar.db`).
+     */
+    private fun loadImlaiMapFromAssets(context: Context): Map<Int, String> {
+        val map = HashMap<Int, String>(6236)
+        try {
+            context.assets.open(IMLAEI_ASSET_FILE).use { inputStream ->
+                BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
+                    var line = reader.readLine()
+                    while (line != null) {
+                        val t1 = line.indexOf('\t')
+                        if (t1 > 0) {
+                            val t2 = line.indexOf('\t', t1 + 1)
+                            if (t2 > t1) {
+                                val surah = line.substring(0, t1).toIntOrNull()
+                                val ayah = line.substring(t1 + 1, t2).toIntOrNull()
+                                if (surah != null && ayah != null) {
+                                    map[surah * 1000 + ayah] = line.substring(t2 + 1)
+                                }
+                            }
+                        }
+                        line = reader.readLine()
+                    }
+                }
+            }
+            AppLogger.i(TAG, "Loaded ${map.size} authoritative Imla'i verses from $IMLAEI_ASSET_FILE")
+        } catch (t: Throwable) {
+            AppLogger.w(TAG, "Could not load $IMLAEI_ASSET_FILE, falling back to heuristic Imla'i normalization: ${t.message}")
+        }
+        return map
+    }
+
     /**
      * Lazy, thread-safe single-pass indexer of all 6,236 verses.
-     * Takes < 35ms on ARM64 and consumes ~2.8MB heap.
+     * Uses the authoritative Quran Android Imla'i dataset when context/overrides are supplied,
+     * falling back to Uthmani-to-Imla'i normalization for isolated unit tests.
      */
-    fun ensureIndexed(verses: List<MushafPageRepository.MushafVerse>) {
+    fun ensureIndexed(
+        verses: List<MushafPageRepository.MushafVerse>,
+        context: Context? = null,
+        imlaeiOverrides: Map<Int, String> = emptyMap()
+    ) {
         if (isIndexed) return
         synchronized(lock) {
             if (isIndexed) return
+            val imlaeiMap = when {
+                imlaeiOverrides.isNotEmpty() -> imlaeiOverrides
+                context != null -> loadImlaiMapFromAssets(context)
+                else -> emptyMap()
+            }
+            val indexMap = HashMap<Int, Int>(verses.size)
             val array = Array(verses.size) { i ->
                 val v = verses[i]
                 val sName = MushafPageRepository.getSurahName(v.surah)
-                val imlai = normalizeImlaiFromUthmani(v.text)
-                val uthmani = normalizeUthmaniClean(v.cleanText)
+                val key = v.surah * 1000 + v.ayah
+                val imlaeiRaw = imlaeiMap[key].orEmpty()
+                val imlaiNorm = if (imlaeiRaw.isNotBlank()) {
+                    normalizeQuery(imlaeiRaw)
+                } else {
+                    normalizeImlaiFromUthmani(v.text)
+                }
+                val uthmaniNorm = normalizeUthmaniClean(v.cleanText)
+                indexMap[key] = i
                 SearchVerseEntry(
                     globalIndex = v.globalIndex,
                     surah = v.surah,
@@ -60,17 +131,44 @@ object QuranSearchEngine {
                     page = v.page,
                     surahName = sName,
                     uthmaniText = v.text,
-                    normalizedImlai = imlai,
-                    normalizedUthmani = uthmani
+                    imlaeiText = imlaeiRaw,
+                    normalizedImlai = imlaiNorm,
+                    normalizedUthmani = uthmaniNorm
                 )
             }
+            surahAyahToEntryIndex = indexMap
             indexedVerses = array
             isIndexed = true
         }
     }
 
     /**
-     * Normalizes keyboard user input for search matching.
+     * Returns a clean Imla'i snippet (first [maxWords] words, without Basmalah prefix on ayah 1
+     * for non-Fatihah/non-Tawbah surahs) for storing clean recent search history from voice selections.
+     */
+    fun getCleanSnippetForVerse(surah: Int, ayah: Int, maxWords: Int = 4): String {
+        if (!isIndexed) return ""
+        val idx = surahAyahToEntryIndex[surah * 1000 + ayah] ?: return ""
+        val entry = indexedVerses.getOrNull(idx) ?: return ""
+        var base = entry.imlaeiText.ifBlank { normalizeUthmaniClean(entry.uthmaniText) }.trim()
+        if (surah != 1 && surah != 9 && ayah == 1 && base.startsWith(IMLAEI_BASMALLAH)) {
+            base = base.removePrefix(IMLAEI_BASMALLAH).trim()
+        }
+        val words = base.split(' ').filter { it.isNotBlank() }
+        return words.take(maxWords).joinToString(" ")
+    }
+
+    private fun normalizeArabicChar(ch: Char): Char = when (ch) {
+        'أ', 'إ', 'آ', 'ٱ', 'ء' -> 'ا'
+        'ة' -> 'ه'
+        'ى', 'ي', 'ئ' -> 'ي'
+        'ؤ' -> 'و'
+        ' ', '\t', '\n', '\r' -> ' '
+        else -> ch
+    }
+
+    /**
+     * Normalizes keyboard user input and clean Imla'i text for search matching.
      * Preserves Muqattaat letters (الم, طه, يس) literally.
      */
     fun normalizeQuery(raw: String): String {
@@ -81,18 +179,11 @@ object QuranSearchEngine {
         for (i in 0 until raw.length) {
             val ch = raw[i]
 
-            // Skip Tashkeel, Tatweel, punctuation, and BOM
+            // Skip Tashkeel, dagger alef (preserves Muqattaat like طٰهٰ -> طه, يـٰسٓ -> يس),
+            // Tatweel, punctuation, and BOM
             if (isTashkeelOrPunctuation(ch)) continue
 
-            val normalized = when (ch) {
-                'أ', 'إ', 'آ', 'ٱ' -> 'ا'
-                'ة' -> 'ه'
-                'ى', 'ي', 'ئ' -> 'ي'
-                'ؤ' -> 'و'
-                '\u0670' -> 'ا' // Dagger alef if typed
-                ' ', '\t', '\n', '\r' -> ' '
-                else -> ch
-            }
+            val normalized = normalizeArabicChar(ch)
 
             if (normalized == ' ') {
                 if (!lastSpace && sb.isNotEmpty()) {
@@ -156,14 +247,7 @@ object QuranSearchEngine {
                 continue
             }
 
-            val mapped = when (ch) {
-                'أ', 'إ', 'آ', 'ٱ', 'ء' -> 'ا'
-                'ة' -> 'ه'
-                'ى', 'ي', 'ئ' -> 'ي'
-                'ؤ' -> 'و'
-                ' ', '\t', '\n', '\r' -> ' '
-                else -> ch
-            }
+            val mapped = normalizeArabicChar(ch)
 
             if (mapped == ' ') {
                 if (!lastSpace && sb.isNotEmpty()) {
@@ -192,14 +276,7 @@ object QuranSearchEngine {
             val ch = cleanText[i]
             if (isTashkeelOrPunctuation(ch)) continue
 
-            val mapped = when (ch) {
-                'أ', 'إ', 'آ', 'ٱ', 'ء' -> 'ا'
-                'ة' -> 'ه'
-                'ى', 'ي', 'ئ' -> 'ي'
-                'ؤ' -> 'و'
-                ' ', '\t', '\n', '\r' -> ' '
-                else -> ch
-            }
+            val mapped = normalizeArabicChar(ch)
 
             if (mapped == ' ') {
                 if (!lastSpace && sb.isNotEmpty()) {
@@ -231,10 +308,11 @@ object QuranSearchEngine {
             )
         }
 
-        val tier0List = ArrayList<SearchResultItem>()
-        val tier1List = ArrayList<SearchResultItem>()
+        val tier0Entries = ArrayList<SearchVerseEntry>()
+        val tier1Entries = ArrayList<SearchVerseEntry>()
         var totalMatches = 0
 
+        val combined = ArrayList<SearchResultItem>()
         val elapsed = measureTimeMillis {
             val verses = indexedVerses
             for (i in 0 until verses.size) {
@@ -242,27 +320,23 @@ object QuranSearchEngine {
                 val tier = matchTier(entry, q)
                 if (tier >= 0) {
                     totalMatches++
-                    val highlights = findUthmaniHighlightRanges(entry.uthmaniText, q)
-                    val item = SearchResultItem(
-                        entry = entry,
-                        matchTier = tier,
-                        highlightRanges = highlights
-                    )
                     if (tier == 0) {
-                        tier0List.add(item)
+                        tier0Entries.add(entry)
                     } else {
-                        tier1List.add(item)
+                        tier1Entries.add(entry)
                     }
                 }
             }
-        }
 
-        val combined = ArrayList<SearchResultItem>(limit.coerceAtMost(totalMatches))
-        for (item in tier0List) {
-            if (combined.size < limit) combined.add(item)
-        }
-        for (item in tier1List) {
-            if (combined.size < limit) combined.add(item)
+            val cap = limit.coerceAtMost(totalMatches)
+            for (entry in tier0Entries) {
+                if (combined.size >= cap) break
+                combined.add(buildResultItem(entry, 0, q))
+            }
+            for (entry in tier1Entries) {
+                if (combined.size >= cap) break
+                combined.add(buildResultItem(entry, 1, q))
+            }
         }
 
         return SearchResponse(
@@ -271,6 +345,18 @@ object QuranSearchEngine {
             results = combined,
             totalMatches = totalMatches,
             elapsedMs = elapsed
+        )
+    }
+
+    private fun buildResultItem(entry: SearchVerseEntry, tier: Int, normalizedQuery: String): SearchResultItem {
+        var highlights = findUthmaniHighlightRanges(entry.uthmaniText, normalizedQuery)
+        if (highlights.isEmpty() && entry.imlaeiText.isNotBlank()) {
+            highlights = findUthmaniHighlightRangesViaImlai(entry.uthmaniText, entry.imlaeiText, normalizedQuery)
+        }
+        return SearchResultItem(
+            entry = entry,
+            matchTier = tier,
+            highlightRanges = highlights
         )
     }
 
@@ -345,14 +431,7 @@ object QuranSearchEngine {
                 continue
             }
 
-            val mapped = when (ch) {
-                'أ', 'إ', 'آ', 'ٱ', 'ء' -> 'ا'
-                'ة' -> 'ه'
-                'ى', 'ي', 'ئ' -> 'ي'
-                'ؤ' -> 'و'
-                ' ', '\t', '\n', '\r' -> ' '
-                else -> ch
-            }
+            val mapped = normalizeArabicChar(ch)
 
             uthmaniIndices.add(i)
             normBuilder.append(mapped)
@@ -384,6 +463,178 @@ object QuranSearchEngine {
         }
 
         return ranges
+    }
+
+    private data class WordToken(
+        val start: Int,
+        val endInclusive: Int,
+        val norm: String
+    )
+
+    /**
+     * Fallback highlighter when an Imla'i query (e.g. "الليل", "داوود", "يا أيها", "إبراهيم")
+     * differs structurally from Uthmani orthography (e.g. "ٱلَّيْلِ", "دَاوُۥدُ", "يٰٓأَيُّهَا", "إِبْرَٰهِۦمَ").
+     * Aligns matched words in [imlaeiText] monotonically back to [uthmaniText] tokens.
+     */
+    fun findUthmaniHighlightRangesViaImlai(
+        uthmaniText: String,
+        imlaeiText: String,
+        normalizedQuery: String
+    ): List<IntRange> {
+        if (uthmaniText.isBlank() || imlaeiText.isBlank() || normalizedQuery.isBlank()) return emptyList()
+
+        val uWords = tokenizeWords(uthmaniText, uthmaniAlignMode = true)
+        val iWords = tokenizeWords(imlaeiText, uthmaniAlignMode = false)
+        if (uWords.isEmpty() || iWords.isEmpty()) return emptyList()
+
+        val iJoined = iWords.joinToString(" ") { it.norm }
+        if (!iJoined.contains(normalizedQuery)) return emptyList()
+
+        val mapping = alignImlaiToUthmaniWords(uWords, iWords)
+        val matchedUthmaniIndices = LinkedHashSet<Int>()
+
+        // Precompute word start..end offsets inside iJoined
+        val wordStarts = IntArray(iWords.size)
+        val wordEnds = IntArray(iWords.size)
+        var cursor = 0
+        for (idx in iWords.indices) {
+            wordStarts[idx] = cursor
+            wordEnds[idx] = cursor + iWords[idx].norm.length
+            cursor = wordEnds[idx] + 1
+        }
+
+        var searchPos = 0
+        while (searchPos <= iJoined.length - normalizedQuery.length) {
+            val matchStart = iJoined.indexOf(normalizedQuery, searchPos)
+            if (matchStart < 0) break
+            val matchEnd = matchStart + normalizedQuery.length
+
+            for (idx in iWords.indices) {
+                if (wordEnds[idx] > matchStart && wordStarts[idx] < matchEnd) {
+                    val uIdx = mapping[idx]
+                    if (uIdx in uWords.indices) {
+                        matchedUthmaniIndices.add(uIdx)
+                    }
+                }
+            }
+            searchPos = matchStart + normalizedQuery.length
+        }
+
+        if (matchedUthmaniIndices.isEmpty()) return emptyList()
+        return matchedUthmaniIndices.sorted().map { uIdx ->
+            uWords[uIdx].start..uWords[uIdx].endInclusive
+        }
+    }
+
+    private fun tokenizeWords(text: String, uthmaniAlignMode: Boolean): List<WordToken> {
+        val tokens = ArrayList<WordToken>()
+        val len = text.length
+        var i = 0
+        while (i < len) {
+            while (i < len && text[i].isWhitespace()) i++
+            if (i >= len) break
+            val start = i
+            while (i < len && !text[i].isWhitespace()) i++
+            val end = i - 1
+            val rawTok = text.substring(start, i)
+            if (!isPauseOrAnnotationToken(rawTok)) {
+                val norm = if (uthmaniAlignMode) normalizeUthmaniWordForAlignment(rawTok) else normalizeQuery(rawTok)
+                if (norm.isNotEmpty()) {
+                    // Trim leading BOM from highlight start if present
+                    val adjStart = if (text[start] == '\uFEFF' && start < end) start + 1 else start
+                    tokens.add(WordToken(adjStart, end, norm))
+                }
+            }
+        }
+        return tokens
+    }
+
+    private fun normalizeUthmaniWordForAlignment(word: String): String {
+        val sb = StringBuilder(word.length)
+        var i = 0
+        val len = word.length
+        while (i < len) {
+            val ch = word[i]
+            if (ch == 'و' || ch == 'ى') {
+                var j = i + 1
+                while (j < len && isDiacriticOnly(word[j])) {
+                    if (word[j] == '\u0670') break
+                    j++
+                }
+                if (j < len && word[j] == '\u0670') {
+                    sb.append(if (ch == 'و') 'ا' else 'ي')
+                    i = j + 1
+                    continue
+                }
+            }
+            when (ch) {
+                '\u0670' -> sb.append('ا')
+                '\u06E5' -> sb.append('و')
+                '\u06E6', '\u06E7' -> sb.append('ي')
+                else -> if (!isTashkeelOrPunctuation(ch)) {
+                    val mapped = normalizeArabicChar(ch)
+                    if (mapped != ' ') sb.append(mapped)
+                }
+            }
+            i++
+        }
+        return sb.toString()
+    }
+
+    private fun alignImlaiToUthmaniWords(uWords: List<WordToken>, iWords: List<WordToken>): IntArray {
+        val n = uWords.size
+        val m = iWords.size
+        val mapping = IntArray(m) { -1 }
+        if (n == m) {
+            for (idx in 0 until m) mapping[idx] = idx
+            return mapping
+        }
+
+        var ui = 0
+        var ii = 0
+        while (ii < m && ui < n) {
+            val un = uWords[ui].norm
+            val inw = iWords[ii].norm
+            if (un == inw) {
+                mapping[ii] = ui
+                ui++; ii++
+            } else if (ii + 1 < m && un == inw + iWords[ii + 1].norm) {
+                mapping[ii] = ui
+                mapping[ii + 1] = ui
+                ui++; ii += 2
+            } else if (ui + 1 < n && un + uWords[ui + 1].norm == inw) {
+                mapping[ii] = ui
+                ui += 2; ii++
+            } else if (ii + 1 < m && ui + 1 < n && uWords[ui + 1].norm == iWords[ii + 1].norm) {
+                mapping[ii] = ui
+                ui++; ii++
+            } else if (ii + 2 < m && ui + 1 < n && uWords[ui + 1].norm == iWords[ii + 2].norm) {
+                mapping[ii] = ui
+                mapping[ii + 1] = ui
+                ui++; ii += 2
+            } else if (ui + 2 < n && ii + 1 < m && uWords[ui + 2].norm == iWords[ii + 1].norm) {
+                mapping[ii] = ui
+                ui += 2; ii++
+            } else {
+                mapping[ii] = ui
+                ui++; ii++
+            }
+        }
+        while (ii < m && n > 0) {
+            mapping[ii] = n - 1
+            ii++
+        }
+        return mapping
+    }
+
+    private fun isPauseOrAnnotationToken(token: String): Boolean {
+        if (token.isEmpty()) return true
+        for (ch in token) {
+            if (!isTashkeelOrPunctuation(ch) && ch != '\u06DE' && ch != '\u06E9') {
+                return false
+            }
+        }
+        return true
     }
 
     private fun isDiacriticOnly(ch: Char): Boolean {

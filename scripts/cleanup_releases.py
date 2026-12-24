@@ -16,7 +16,7 @@ import urllib.error
 
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
 REPO = os.environ.get("GITHUB_REPOSITORY", "kh-saadany/mushaf-qiyam")
-TARGET_ACTIVE_TAG = "v0.7.5.0"
+TARGET_ACTIVE_TAG = "v0.7.7.1"
 
 # Releases using the current FastConformer model that must be HIDDEN (converted to draft)
 FASTCONFORMER_TAGS_TO_HIDE = {
@@ -49,6 +49,15 @@ FASTCONFORMER_TAGS_TO_HIDE = {
     "v0.7.3.1",
     "v0.7.4.0",
     "v0.7.4.1",
+    "v0.7.5.0",
+    "v0.7.5.1",
+    "v0.7.5.2",
+    "v0.7.5.3",
+    "v0.7.5.4",
+    "v0.7.5.5",
+    "v0.7.6.0",
+    "v0.7.6.1",
+    "v0.7.7.0",
 }
 
 if not TOKEN:
@@ -113,7 +122,7 @@ def main():
             print(f"[PRESERVE] Skipping current target release: {tag} ({name})")
             continue
 
-        if tag in FASTCONFORMER_TAGS_TO_HIDE:
+        if tag in FASTCONFORMER_TAGS_TO_HIDE or tag.startswith("v0.7.") or tag.startswith("v0.8."):
             # Action: Hide by converting to draft
             if is_draft:
                 print(f"[ALREADY HIDDEN] {tag} (ID {rel_id}) is already a draft.")

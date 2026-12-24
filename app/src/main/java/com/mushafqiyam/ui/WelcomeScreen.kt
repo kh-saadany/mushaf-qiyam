@@ -53,6 +53,7 @@ fun WelcomeScreen(
             modifier = modifier
                 .fillMaxSize()
                 .background(BgColor)
+                .safeDrawingPadding()
                 .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center
         ) {

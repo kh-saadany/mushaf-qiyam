@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.mushafqiyam.ui.UpdateCheckerDialog
 import com.mushafqiyam.update.AppUpdateChecker
 import com.mushafqiyam.update.UpdateCheckResult
@@ -81,16 +82,17 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MushafQiyam"
-        const val APP_VERSION = "0.7.7.0"
+        const val APP_VERSION = "0.7.7.1"
+
+        @Volatile
+        private var sharedAudioRecognizer: AudioRecognizer? = null
     }
 
-    private var audioRecognizer: AudioRecognizer? = null
-
     private fun getOrCreateAudioRecognizer(): AudioRecognizer {
-        var recognizer = audioRecognizer
+        var recognizer = sharedAudioRecognizer
         if (recognizer == null) {
-            recognizer = AudioRecognizer(this)
-            audioRecognizer = recognizer
+            recognizer = AudioRecognizer(applicationContext)
+            sharedAudioRecognizer = recognizer
         }
         return recognizer
     }
@@ -99,6 +101,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         CrashHandler.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        try {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = true
+                isAppearanceLightNavigationBars = true
+            }
+        } catch (_: Throwable) {}
         AppLogger.i(TAG, "Mushaf Qiyam App Started (Version: $APP_VERSION)")
 
         // Fast metadata init (< 10ms) for Surah names, verse counts, and page index
@@ -120,8 +128,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        audioRecognizer?.release()
-        AppLogger.i(TAG, "Mushaf Qiyam App Destroyed")
+        sharedAudioRecognizer?.apply {
+            onAudioLevel = null
+            onPartialResult = null
+            onMemoryUpdate = null
+            onError = null
+            stopListening()
+        }
+        if (isFinishing) {
+            sharedAudioRecognizer?.release()
+            sharedAudioRecognizer = null
+            AppLogger.i(TAG, "Mushaf Qiyam App Destroyed (finishing; engine released)")
+        } else {
+            AppLogger.i(TAG, "Mushaf Qiyam Activity Recreated (keeping engine warm)")
+        }
     }
 }
 
@@ -1190,7 +1210,7 @@ fun MainAppScreen(
             val configuration = LocalConfiguration.current
             val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-            Row(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
         if (isLandscape) {
             // Left Navigation Rail
             Surface(

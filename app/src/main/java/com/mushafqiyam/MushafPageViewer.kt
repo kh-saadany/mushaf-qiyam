@@ -332,9 +332,7 @@ private fun MushafSinglePageCanvas(
                             if (tapCount >= 5) {
                                 tapCount = 0
                                 onFiveTap()
-                            }
-
-                            if (size.width > 0 && size.height > 0) {
+                            } else if (tapCount == 1 && size.width > 0 && size.height > 0) {
                                 val normX = (tapOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
                                 val normY = (tapOffset.y / size.height.toFloat()).coerceIn(0f, 1f)
                                 val hit = MushafPageRepository.findTappedAyah(pageNumber, normX, normY)

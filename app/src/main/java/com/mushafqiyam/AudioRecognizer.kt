@@ -27,7 +27,9 @@ import kotlin.math.sqrt
  * Features C++ streaming feature extraction (Kaldi Fbank), Zero-Allocation CTC decoding,
  * and Phoneme-to-Canonical Projection for flawless Quranic line and verse tracking.
  */
-class AudioRecognizer(private val context: Context) {
+class AudioRecognizer(context: Context) {
+
+    private val appContext: Context = context.applicationContext
 
     companion object {
         private const val TAG = "AudioRecognizer"
@@ -60,6 +62,16 @@ class AudioRecognizer(private val context: Context) {
     @Volatile
     private var lastEmittedProjected: String = ""
 
+    // Lightweight zero-allocation audio diagnostics counters
+    @Volatile
+    private var diagPeakRms: Float = 0f
+    @Volatile
+    private var diagRmsSum: Double = 0.0
+    @Volatile
+    private var diagRmsChunks: Int = 0
+    @Volatile
+    private var diagDecodeCalls: Int = 0
+
     // Callbacks for UI updates
     var onAudioLevel: ((Float) -> Unit)? = null
     var onPartialResult: ((String) -> Unit)? = null
@@ -67,7 +79,7 @@ class AudioRecognizer(private val context: Context) {
     var onMemoryUpdate: ((String) -> Unit)? = null
 
     private fun resolveFilePath(modelDirInAssets: String, fileName: String): String? {
-        val targetDir = File(context.filesDir, modelDirInAssets)
+        val targetDir = File(appContext.filesDir, modelDirInAssets)
         val internalFile = File(targetDir, fileName)
         if (internalFile.exists() && internalFile.length() > 0) {
             AppLogger.i(TAG, "Found existing $fileName in storage (${internalFile.length()} bytes): ${internalFile.absolutePath}")
@@ -79,7 +91,7 @@ class AudioRecognizer(private val context: Context) {
             val tmpFile = File(targetDir, "$fileName.tmp")
             if (tmpFile.exists()) tmpFile.delete()
 
-            context.assets.open("$modelDirInAssets/$fileName").use { input ->
+            appContext.assets.open("$modelDirInAssets/$fileName").use { input ->
                 FileOutputStream(tmpFile).use { output ->
                     input.copyTo(output)
                 }
@@ -127,13 +139,13 @@ class AudioRecognizer(private val context: Context) {
                     "decoder.int8.onnx", "joiner.int8.onnx"
                 )
                 legacyFiles.forEach { fname ->
-                    val f = File(context.filesDir, "$modelDirInAssets/$fname")
+                    val f = File(appContext.filesDir, "$modelDirInAssets/$fname")
                     if (f.exists()) {
                         f.delete()
                         AppLogger.i(TAG, "Reclaimed space: removed obsolete $fname")
                     }
                 }
-                val whisperDir = File(context.filesDir, "tilawa_whisper")
+                val whisperDir = File(appContext.filesDir, "tilawa_whisper")
                 if (whisperDir.exists()) whisperDir.deleteRecursively()
             } catch (_: Throwable) {}
 
@@ -328,19 +340,43 @@ class AudioRecognizer(private val context: Context) {
             val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, channelConfig, audioFormat)
             val bufferSize = maxOf(minBufferSize, SAMPLE_RATE * 2 / 5)
 
-            audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
+            // Prefer VOICE_RECOGNITION to bypass destructive OEM AGC/NS on Samsung/Android phones.
+            // Fall back to MIC if the device rejects VOICE_RECOGNITION initialization.
+            var activeSourceName = "VOICE_RECOGNITION"
+            var recInstance = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 SAMPLE_RATE,
                 channelConfig,
                 audioFormat,
                 bufferSize
             )
+            if (recInstance.state != AudioRecord.STATE_INITIALIZED) {
+                try { recInstance.release() } catch (_: Throwable) {}
+                AppLogger.w(TAG, "VOICE_RECOGNITION AudioRecord failed; falling back to MIC")
+                activeSourceName = "MIC"
+                recInstance = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    SAMPLE_RATE,
+                    channelConfig,
+                    audioFormat,
+                    bufferSize
+                )
+            }
+            audioRecord = recInstance
 
             if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
-                AppLogger.e(TAG, "AudioRecord failed to initialize")
+                try { audioRecord?.release() } catch (_: Throwable) {}
+                audioRecord = null
+                AppLogger.e(TAG, "AudioRecord failed to initialize (fallback source=$activeSourceName)")
                 onError?.invoke("فشل في تشغيل الميكروفون")
                 return false
             }
+
+            // Reset audio diagnostics counters
+            diagPeakRms = 0f
+            diagRmsSum = 0.0
+            diagRmsChunks = 0
+            diagDecodeCalls = 0
 
             // Create initial streaming recognizer stream under streamLock
             lastSpeechTimestampMs = System.currentTimeMillis()
@@ -353,7 +389,7 @@ class AudioRecognizer(private val context: Context) {
             audioRecord?.startRecording()
             isRecording.set(true)
             logMemoryUsage("Start-Listening")
-            AppLogger.i(TAG, "Sherpa-ONNX streaming listening started (16kHz Mono)")
+            AppLogger.i(TAG, "Sherpa-ONNX streaming listening started (16kHz Mono, source=$activeSourceName)")
 
             // 1. Dedicated Inference Consumer Worker Thread
             inferenceThread = thread(start = true, name = "ZipformerInferenceThread") {
@@ -382,6 +418,7 @@ class AudioRecognizer(private val context: Context) {
                                 try {
                                     while (currentRec.isReady(stream)) {
                                         currentRec.decode(stream)
+                                        diagDecodeCalls++
                                     }
                                     isEndpoint = currentRec.isEndpoint(stream)
                                     rawText = currentRec.getResult(stream).text.trim()
@@ -405,7 +442,7 @@ class AudioRecognizer(private val context: Context) {
                                             onPartialResult?.invoke(projected)
                                         } catch (t: Throwable) {
                                             AppLogger.e(TAG, "Exception in onPartialResult: ${t.message}", t)
-                                            CrashHandler.recordException(context, TAG, "Exception in onPartialResult", t)
+                                            CrashHandler.recordException(appContext, TAG, "Exception in onPartialResult", t)
                                         }
                                     }
                                 }
@@ -421,6 +458,18 @@ class AudioRecognizer(private val context: Context) {
                         inferenceCounter++
                         if (inferenceCounter % 50 == 0) {
                             logMemoryUsage("Continuous-Inference")
+                            val chunks = diagRmsChunks
+                            val avgRms = if (chunks > 0) (diagRmsSum / chunks).toFloat() else 0f
+                            val peakRms = diagPeakRms
+                            val decCalls = diagDecodeCalls
+                            diagPeakRms = 0f
+                            diagRmsSum = 0.0
+                            diagRmsChunks = 0
+                            diagDecodeCalls = 0
+                            AppLogger.i(
+                                TAG,
+                                "AudioDiag: avgRms=${"%.4f".format(avgRms)} peakRms=${"%.4f".format(peakRms)} chunks=$chunks decodes=$decCalls rawLen=${rawText.length}"
+                            )
                         }
 
                         Thread.sleep(25)
@@ -451,6 +500,9 @@ class AudioRecognizer(private val context: Context) {
                                 sum += (s.toDouble() * s.toDouble())
                             }
                             val rms = sqrt(sum / readSamples).toFloat()
+                            if (rms > diagPeakRms) diagPeakRms = rms
+                            diagRmsSum += rms.toDouble()
+                            diagRmsChunks++
                             val now = System.currentTimeMillis()
                             if (rms > 0.005f) {
                                 lastSpeechTimestampMs = now
@@ -471,7 +523,7 @@ class AudioRecognizer(private val context: Context) {
                             // Silence gate raised from 2000ms to 3500ms to accommodate natural
                             // Quranic pauses between ayahs (Basmala, breath, tajweed stops).
                             if (silenceDurationMs <= 3500L) {
-                                // Active speech or post-speech trailing silence (< 2.0s): feed C++ kaldi fbank
+                                // Active speech or post-speech trailing silence (< 3.5s): feed C++ kaldi fbank
                                 val samplesToFeed = if (readSamples == floatSamples.size) floatSamples else floatSamples.copyOf(readSamples)
                                 synchronized(streamLock) {
                                     try {

@@ -75,7 +75,7 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
-    - name: Download Model Assets for Offline ASR & Mushaf Pages
+    - name: Prepare Shared Dependencies & Base Assets
       run: |
         mkdir -p app/libs
         echo "Downloading Sherpa-ONNX 1.13.4 AAR binary..."
@@ -84,33 +84,6 @@ jobs:
         cp -f assets/quran-pages.json app/src/main/assets/quran-pages.json
         cp -f assets/quran-imlaei.tsv app/src/main/assets/quran-imlaei.tsv
         cp -f assets/ayah-boxes.json app/src/main/assets/ayah-boxes.json
-        COMMIT_MSG=$(git log -1 --pretty=%B)
-        HF_AUTH=""
-        if [ -n "${{ secrets.HF_TOKEN }}" ]; then
-          HF_AUTH="-H \"Authorization: Bearer ${{ secrets.HF_TOKEN }}\""
-        fi
-        if [[ "$COMMIT_MSG" == *"[full]"* ]]; then
-          echo "Full build: Copying 604 Mushaf pages from assets/mushaf - small..."
-          mkdir -p app/src/main/assets/mushaf_pages
-          cp -f "assets/mushaf - small"/*.png app/src/main/assets/mushaf_pages/
-          echo "Full build: Downloading Zipformer2-CTC Quran Phoneme ONNX model (~69MB)..."
-          MODEL_URL="https://huggingface.co/Quran-Lab/zipformer_p-arabic-v3/resolve/main/zipformer_p_arabic_v3.int8.onnx"
-          TOKENS_URL="https://huggingface.co/Quran-Lab/zipformer_p-arabic-v3/resolve/main/tokens.txt"
-          if [ -z "${{ secrets.HF_TOKEN }}" ]; then
-            echo "HF_TOKEN not set, using verified mirror..."
-            MODEL_URL="https://huggingface.co/voidwaveDev/phoneme-v3/resolve/main/zipformer_p_arabic_v3.1.int8.onnx"
-            TOKENS_URL="https://huggingface.co/voidwaveDev/phoneme-v3/resolve/main/tokens.txt"
-          fi
-          eval curl $HF_AUTH -L --retry 5 -o app/src/main/assets/tilawa_model/model.int8.onnx "$MODEL_URL"
-          eval curl $HF_AUTH -L --retry 5 -o app/src/main/assets/tilawa_model/tokens.txt "$TOKENS_URL"
-        else
-          echo "Lite build: Skipping heavy ONNX model downloads and Mushaf pages for ultra-compact patch APK."
-          TOKENS_URL="https://huggingface.co/Quran-Lab/zipformer_p-arabic-v3/resolve/main/tokens.txt"
-          if [ -z "${{ secrets.HF_TOKEN }}" ]; then
-            TOKENS_URL="https://huggingface.co/voidwaveDev/phoneme-v3/resolve/main/tokens.txt"
-          fi
-          eval curl $HF_AUTH -L --retry 5 -o app/src/main/assets/tilawa_model/tokens.txt "$TOKENS_URL"
-        fi
 
     - name: Decode Keystore
       env:
@@ -118,47 +91,101 @@ jobs:
       run: |
         echo "$ENCODED_STRING" | base64 -d > keystore.jks
 
-    - name: Build Android APK
-      run: ./gradlew assembleRelease
-
-    - name: Sign APK & Package Single File
+    - name: Build, Align & Sign APK Variant(s)
       env:
         KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        HF_TOKEN: ${{ secrets.HF_TOKEN }}
       run: |
+        set -euo pipefail
         COMMIT_MSG=$(git log -1 --pretty=%B)
-        RAW_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-
-        echo "Ensuring 16KB page alignment with zipalign..."
-        $ANDROID_HOME/build-tools/34.0.0/zipalign -p -f 16 "$RAW_APK" "${RAW_APK}.aligned"
-        mv "${RAW_APK}.aligned" "$RAW_APK"
-
-        if [ -f "keystore.jks" ]; then
-          echo "Signing APK with production release keystore (v1, v2, v3)..."
-          $ANDROID_HOME/build-tools/34.0.0/apksigner sign --ks keystore.jks \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass pass:"$KEYSTORE_PASSWORD" \
-            --key-pass pass:"$KEY_PASSWORD" \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            "$RAW_APK"
-          $ANDROID_HOME/build-tools/34.0.0/apksigner verify --verbose --print-certs "$RAW_APK"
-        else
-          echo "WARNING: Keystore not found! APK may remain signed with debug cert."
-        fi
-
         VERSION=$(grep 'versionName =' app/build.gradle.kts | head -n 1 | awk -F'"' '{print $2}')
         echo "Extracted App Version: $VERSION"
+        echo "Commit Message: $COMMIT_MSG"
 
-        if [[ "$COMMIT_MSG" == *"[full]"* ]]; then
-          echo "Packaging Full Release APK (v${VERSION})..."
-          mv "$RAW_APK" "app/build/outputs/apk/release/mushaf-qiyam-v${VERSION}-full.apk"
+        mkdir -p release_apks
+
+        MODEL_URL="https://huggingface.co/Quran-Lab/zipformer_p-arabic-v3/resolve/main/zipformer_p_arabic_v3.1.int8.onnx"
+        TOKENS_URL="https://huggingface.co/Quran-Lab/zipformer_p-arabic-v3/resolve/main/tokens.txt"
+        HF_ARGS=()
+        if [ -n "${HF_TOKEN:-}" ]; then
+          HF_ARGS=(-H "Authorization: Bearer ${HF_TOKEN}")
         else
-          echo "Packaging Lite Release APK (v${VERSION})..."
-          mv "$RAW_APK" "app/build/outputs/apk/release/mushaf-qiyam-v${VERSION}-lite.apk"
+          echo "HF_TOKEN not set, using verified mirror..."
+          MODEL_URL="https://huggingface.co/voidwaveDev/phoneme-v3/resolve/main/zipformer_p_arabic_v3.1.int8.onnx"
+          TOKENS_URL="https://huggingface.co/voidwaveDev/phoneme-v3/resolve/main/tokens.txt"
         fi
+
+        align_and_sign_apk() {
+          local VARIANT="$1"
+          local RAW_APK
+          RAW_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          echo "Ensuring 16KB page alignment with zipalign for ${VARIANT}..."
+          $ANDROID_HOME/build-tools/34.0.0/zipalign -p -f 16 "$RAW_APK" "${RAW_APK}.aligned"
+          mv "${RAW_APK}.aligned" "$RAW_APK"
+
+          if [ -f "keystore.jks" ]; then
+            echo "Signing ${VARIANT} APK with production release keystore (v1, v2, v3)..."
+            $ANDROID_HOME/build-tools/34.0.0/apksigner sign --ks keystore.jks \
+              --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass pass:"$KEYSTORE_PASSWORD" \
+              --key-pass pass:"$KEY_PASSWORD" \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              "$RAW_APK"
+            $ANDROID_HOME/build-tools/34.0.0/apksigner verify --verbose --print-certs "$RAW_APK"
+          else
+            echo "WARNING: Keystore not found! APK may remain signed with debug cert."
+          fi
+
+          local OUT_APK="release_apks/mushaf-qiyam-v${VERSION}-${VARIANT}.apk"
+          mv "$RAW_APK" "$OUT_APK"
+          echo "Packaged: $OUT_APK"
+        }
+
+        BUILD_LITE=false
+        BUILD_FULL=false
+        if [[ "$COMMIT_MSG" == *"[both]"* ]]; then
+          BUILD_LITE=true
+          BUILD_FULL=true
+        elif [[ "$COMMIT_MSG" == *"[full]"* ]]; then
+          BUILD_FULL=true
+        else
+          BUILD_LITE=true
+        fi
+
+        echo "Fetching tokens.txt..."
+        curl "${HF_ARGS[@]}" -L --retry 5 -f -o app/src/main/assets/tilawa_model/tokens.txt "$TOKENS_URL"
+
+        if [ "$BUILD_LITE" = true ]; then
+          echo "=== Building LITE Release APK (v${VERSION}) ==="
+          rm -rf app/src/main/assets/mushaf_pages app/src/main/assets/tilawa_model/model.int8.onnx
+          rm -f app/build/outputs/apk/release/*.apk
+          ./gradlew assembleRelease
+          align_and_sign_apk "lite"
+        fi
+
+        if [ "$BUILD_FULL" = true ]; then
+          echo "=== Building FULL Release APK (v${VERSION}) ==="
+          mkdir -p app/src/main/assets/mushaf_pages
+          cp -f "assets/mushaf - small"/*.png app/src/main/assets/mushaf_pages/
+          echo "Downloading Zipformer2-CTC Quran Phoneme v3.1 INT8 ONNX model (~69MB)..."
+          curl "${HF_ARGS[@]}" -L --retry 5 -f -o app/src/main/assets/tilawa_model/model.int8.onnx "$MODEL_URL"
+          MODEL_SIZE=$(stat -c%s app/src/main/assets/tilawa_model/model.int8.onnx)
+          echo "Downloaded model.int8.onnx size: ${MODEL_SIZE} bytes"
+          if [ "$MODEL_SIZE" -lt 52428800 ]; then
+            echo "ERROR: model.int8.onnx is unexpectedly small (< 50MB): ${MODEL_SIZE} bytes"
+            exit 1
+          fi
+          rm -f app/build/outputs/apk/release/*.apk
+          ./gradlew assembleRelease
+          align_and_sign_apk "full"
+        fi
+
+        echo "=== Final Release APKs ==="
+        ls -lh release_apks/
 
     - name: Clean & Hide Previous GitHub Releases
       env:
@@ -167,21 +194,30 @@ jobs:
       run: |
         python scripts/cleanup_releases.py
 
-    - name: Create Single Release Asset
+    - name: Create Release Assets
       uses: ncipollo/release-action@v1
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
-        artifacts: "app/build/outputs/apk/release/*.apk"
-        tag: "v0.7.7.0"
-        name: "مصحف القيام — V0.7.7.0 (Quran Android Search & Recent History)"
+        artifacts: "release_apks/*.apk"
+        tag: "v0.7.7.1"
+        name: "مصحف القيام — V0.7.7.1 (Android 15 Stable Baseline — Lite & Full)"
         allowUpdates: true
         recreate: true
         body: |
-          ### مصحف القيام — تحديث V0.7.7.0 [full]
+          ### مصحف القيام — الإصدار المستقر المرجعي V0.7.7.1 [lite + full]
 
-          1. **محرك البحث الإملائي القياسي (مقتبس من قرآن أندرويد):** دمج النص الإملائي الرسمي (`quran-imlaei.tsv` من `quran.ar.db`) مع محاذاة التظليل على النص العثماني لحل البحث في الكلمات ذات الرسم الخاص مثل: "الليل"، "داوود"، "إبراهيم"، "النبيين"، "يا أيها"، "اللاتي"، "اللائي"، "تسألوا"، و"السماء".
-          2. **سجل عمليات البحث الأخيرة:** استبدال الاقتراحات الثابتة بآخر 5 عمليات بحث قام بها المستخدم (حفظ تلقائي بعد انتهاء الكتابة النصية، وحفظ العبارة النظيفة للآية المختارة بعد البحث الصوتي فقط)، مع إمكانية حذف عنصر أو مسح السجل.
-          3. **النسخة الكاملة [full]:** تتضمن صفحات المصحف (604 صفحة) ونموذج التتبع الصوتي Zipformer2-CTC مدمجاً للعمل دون إنترنت.
+          آخر إصدار مرجعي مستقر على محرك **Sherpa-ONNX (1.13.4) + Zipformer2-CTC v3.1**.
+
+          #### أبرز الإصلاحات والتحسينات:
+          1. **إصلاح توافق أندرويد 15/16 (`Edge-to-Edge`):** إضافة `safeDrawingPadding()` لشاشات القراءة والترحيب وضبط لون أيقونات شريطي الحالة والتنقل (`WindowCompat`) لمنع اختفاء الشريط العلوي أو السفلي خلف أزرار النظام (مثل Samsung A16 / One UI 7).
+          2. **تحسين التقاط الصوت والتشخيص:** التحول إلى `MediaRecorder.AudioSource.VOICE_RECOGNITION` (مع fallback تلقائي إلى `MIC`) لتقليل تدخل فلاتر النظام التي تشوّه صوت التلاوة، وإضافة تشخيص دوري `AudioDiag` (`avgRms` / `peakRms` / `decodes`) في السجل.
+          3. **استقرار دورة الحياة ومنع إعادة تحميل النموذج:** توسيع `android:configChanges` وفصل عمر `AudioRecognizer` عن إعادة إنشاء `MainActivity` لمنع إعادة تحميل النموذج (~4 ثوانٍ) وتجزئة الذاكرة الأصلية (`Native RAM`).
+          4. **تحسين إيماءة `onFiveTap`:** منع تكرار `resetPointerToSurahAyah` في السجل عند فتح لوحة التشخيص بـ 5 نقرات متتالية.
+          5. **توحيد تحميل النموذج على `v3.1`:** تحديث رابط التنزيل الأساسي في CI إلى `zipformer_p_arabic_v3.1.int8.onnx` وبناء حزمتي `lite` و`full` معاً.
+
+          #### أي ملف تختار؟
+          - **`mushaf-qiyam-v0.7.7.1-lite.apk`:** للترقية السريعة لمن لديه التطبيق وصفحات المصحف والنموذج مثبتة مسبقاً.
+          - **`mushaf-qiyam-v0.7.7.1-full.apk`:** للتثبيت الكامل لأول مرة (يشمل الـ 604 صفحة ونموذج `v3.1` مدمجين للعمل بدون إنترنت).
 
 
 

@@ -101,6 +101,7 @@ jobs:
         set -euo pipefail
         COMMIT_MSG=$(git log -1 --pretty=%B)
         VERSION=$(grep 'versionName =' app/build.gradle.kts | head -n 1 | awk -F'"' '{print $2}')
+        echo "APP_VERSION=${VERSION}" >> "$GITHUB_ENV"
         echo "Extracted App Version: $VERSION"
         echo "Commit Message: $COMMIT_MSG"
 
@@ -199,25 +200,24 @@ jobs:
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         artifacts: "release_apks/*.apk"
-        tag: "v0.7.7.1"
-        name: "مصحف القيام — V0.7.7.1 (Android 15 Stable Baseline — Lite & Full)"
+        tag: "v${{ env.APP_VERSION }}"
+        name: "مصحف القيام — V${{ env.APP_VERSION }} (UI Redesign & Theme System — Lite)"
         allowUpdates: true
         recreate: true
         body: |
-          ### مصحف القيام — الإصدار المستقر المرجعي V0.7.7.1 [lite + full]
+          ### مصحف القيام — الإصدار V0.7.8.0 [lite]
 
-          آخر إصدار مرجعي مستقر على محرك **Sherpa-ONNX (1.13.4) + Zipformer2-CTC v3.1**.
+          إعادة تصميم شاملة للواجهة بنظام تصميم موحّد على محرك **Sherpa-ONNX (1.13.4) + Zipformer2-CTC v3.1** (مع بقاء `v0.7.7.1` محفوظاً كنقطة ارتكاز مستقرة).
 
-          #### أبرز الإصلاحات والتحسينات:
-          1. **إصلاح توافق أندرويد 15/16 (`Edge-to-Edge`):** إضافة `safeDrawingPadding()` لشاشات القراءة والترحيب وضبط لون أيقونات شريطي الحالة والتنقل (`WindowCompat`) لمنع اختفاء الشريط العلوي أو السفلي خلف أزرار النظام (مثل Samsung A16 / One UI 7).
-          2. **تحسين التقاط الصوت والتشخيص:** التحول إلى `MediaRecorder.AudioSource.VOICE_RECOGNITION` (مع fallback تلقائي إلى `MIC`) لتقليل تدخل فلاتر النظام التي تشوّه صوت التلاوة، وإضافة تشخيص دوري `AudioDiag` (`avgRms` / `peakRms` / `decodes`) في السجل.
-          3. **استقرار دورة الحياة ومنع إعادة تحميل النموذج:** توسيع `android:configChanges` وفصل عمر `AudioRecognizer` عن إعادة إنشاء `MainActivity` لمنع إعادة تحميل النموذج (~4 ثوانٍ) وتجزئة الذاكرة الأصلية (`Native RAM`).
-          4. **تحسين إيماءة `onFiveTap`:** منع تكرار `resetPointerToSurahAyah` في السجل عند فتح لوحة التشخيص بـ 5 نقرات متتالية.
-          5. **توحيد تحميل النموذج على `v3.1`:** تحديث رابط التنزيل الأساسي في CI إلى `zipformer_p_arabic_v3.1.int8.onnx` وبناء حزمتي `lite` و`full` معاً.
+          #### أبرز التغييرات:
+          1. **نظام التصميم الجديد (زيتوني دافئ + برونزي خفيف):** طبقة تصميم مركزية (`ui/theme/`) بأربعة أوضاع (`تلقائي حسب النظام` / `نهاري ورقي` / `دافئ سيبيا` / `ليلي OLED`) مع حفظ تفضيل المستخدم.
+          2. **الوضع الليلي والسيبيا لصفحات المصحف:** تطبيق فلاتر `ColorFilter.colorMatrix` داخل عارض المصحف وتحديث ألوان التظليل النشط والاستباقي وتلميح الصفحة التالية.
+          3. **الخط والأيقونة الجديدة:** اعتماد خط `IBM Plex Sans Arabic` في جميع الشاشات، وأيقونة `Adaptive Icon` جديدة (مع طبقة `Monochrome` لأندرويد 13+) تجمع المصحف المفتوح والموجة الصوتية بدون حرف الباء.
+          4. **تحديث جميع الشاشات:** الترحيب، القراءة (أشرطة رأسية وأفقية مع زر تبديل سريع للمظهر ومؤشر صوتي أنحف)، البحث، المرجعيات، الإعدادات، نافذة التحديثات، ومنتقي السور والصفحات.
+          5. **إصلاح الاختبارات الستة السابقة:** تحسين تطبيع `ءَا` داخل `QuranSearchEngine` وتحديث اختبارات `QuranSearchEngineTest` و`AppUpdateCheckerTest` (`12/12` ناجحة).
 
-          #### أي ملف تختار؟
-          - **`mushaf-qiyam-v0.7.7.1-lite.apk`:** للترقية السريعة لمن لديه التطبيق وصفحات المصحف والنموذج مثبتة مسبقاً.
-          - **`mushaf-qiyam-v0.7.7.1-full.apk`:** للتثبيت الكامل لأول مرة (يشمل الـ 604 صفحة ونموذج `v3.1` مدمجين للعمل بدون إنترنت).
+          #### ملاحظة:
+          - **`mushaf-qiyam-v0.7.8.0-lite.apk`:** ترقية خفيفة لمن لديه التطبيق وصفحات المصحف الـ 604 ونموذج `v3.1` مثبتة مسبقاً.
 
 
 

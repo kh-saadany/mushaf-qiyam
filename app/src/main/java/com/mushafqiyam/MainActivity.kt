@@ -20,6 +20,10 @@ import com.mushafqiyam.ui.AppScreen
 import com.mushafqiyam.ui.WelcomeScreen
 import com.mushafqiyam.ui.BookmarksScreen
 import com.mushafqiyam.ui.SearchScreen
+import com.mushafqiyam.ui.theme.AppThemeMode
+import com.mushafqiyam.ui.theme.LocalMushafColors
+import com.mushafqiyam.ui.theme.MushafQiyamTheme
+import com.mushafqiyam.ui.theme.ThemePreferences
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -39,7 +44,11 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.BrightnessMedium
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FormatLineSpacing
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.material.icons.outlined.PowerSettingsNew
@@ -82,7 +91,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MushafQiyam"
-        const val APP_VERSION = "0.7.7.1"
+        const val APP_VERSION = "0.7.8.0"
 
         @Volatile
         private var sharedAudioRecognizer: AudioRecognizer? = null
@@ -113,13 +122,21 @@ class MainActivity : ComponentActivity() {
         MushafPageRepository.initMetadataLight(this)
 
         setContent {
-            MaterialTheme {
+            var themeMode by remember {
+                mutableStateOf(ThemePreferences.loadThemeMode(this@MainActivity))
+            }
+            MushafQiyamTheme(themeMode = themeMode) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFFF5F5F0)
+                    color = MaterialTheme.colorScheme.background
                 ) {
                     MainAppScreen(
-                        getAudioRecognizer = { getOrCreateAudioRecognizer() }
+                        getAudioRecognizer = { getOrCreateAudioRecognizer() },
+                        themeMode = themeMode,
+                        onThemeModeChange = { newMode ->
+                            themeMode = newMode
+                            ThemePreferences.saveThemeMode(this@MainActivity, newMode)
+                        }
                     )
                 }
             }
@@ -147,7 +164,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MainAppScreen(
-    getAudioRecognizer: () -> AudioRecognizer
+    getAudioRecognizer: () -> AudioRecognizer,
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    onThemeModeChange: (AppThemeMode) -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
@@ -853,8 +872,10 @@ fun MainAppScreen(
 
     if (pendingCrashReport != null) {
         val crashReport = pendingCrashReport ?: ""
+        val colors = MaterialTheme.colorScheme
         AlertDialog(
             onDismissRequest = { /* Require user interaction to clear */ },
+            containerColor = colors.surface,
             confirmButton = {
                 TextButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -862,7 +883,7 @@ fun MainAppScreen(
                     clipboard?.setPrimaryClip(clip)
                     Toast.makeText(context, "تم نسخ تقرير العطل إلى الحافظة", Toast.LENGTH_SHORT).show()
                 }) {
-                    Text("نسخ تقرير العطل")
+                    Text("نسخ تقرير العطل", color = colors.primary)
                 }
             },
             dismissButton = {
@@ -870,12 +891,12 @@ fun MainAppScreen(
                     CrashHandler.clearPendingCrashReport(context)
                     pendingCrashReport = null
                 }) {
-                    Text("إغلاق")
+                    Text("إغلاق", color = colors.onSurfaceVariant)
                 }
             },
             title = {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Text("⚠️ تقرير تشخيص عطل التطبيق", fontWeight = FontWeight.Bold, color = Color(0xFFC62828))
+                    Text("تقرير تشخيص عطل التطبيق", fontWeight = FontWeight.Bold, color = colors.error)
                 }
             },
             text = {
@@ -884,8 +905,8 @@ fun MainAppScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 320.dp)
-                            .background(Color(0xFF263238), RoundedCornerShape(6.dp))
-                            .padding(8.dp)
+                            .background(Color(0xFF1A1E1B), RoundedCornerShape(10.dp))
+                            .padding(10.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
                         SelectionContainer {
@@ -904,68 +925,73 @@ fun MainAppScreen(
 
     if (showDiagnosticsPanel) {
         val logs by AppLogger.logs.collectAsState()
+        val colors = MaterialTheme.colorScheme
         AlertDialog(
             onDismissRequest = { showDiagnosticsPanel = false },
+            containerColor = colors.surface,
             confirmButton = {
                 TextButton(onClick = { showDiagnosticsPanel = false }) {
-                    Text("إغلاق")
+                    Text("إغلاق", color = colors.primary)
                 }
             },
             title = {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Text("السجلات والتشخيص", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("السجلات والتشخيص", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
                 }
             },
             text = {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(8.dp)
+                        modifier = Modifier.fillMaxWidth().padding(4.dp)
                     ) {
-                        Text(text = engineStatus, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        Text(text = memoryStatus, fontSize = 10.sp, color = Color(0xFF455A64), fontFamily = FontFamily.Monospace)
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(text = engineStatus, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
+                        Text(text = memoryStatus, fontSize = 10.sp, color = colors.onSurfaceVariant, fontFamily = FontFamily.Monospace)
+                        Spacer(modifier = Modifier.height(6.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color.White, RoundedCornerShape(4.dp))
-                                .padding(6.dp)
+                                .background(colors.surfaceVariant, RoundedCornerShape(8.dp))
+                                .padding(8.dp)
                         ) {
                             Text(
                                 text = if (recognizedText.isEmpty()) "النص المتعرف عليه سيظهر هنا..." else recognizedText,
                                 fontSize = 12.sp,
-                                color = if (recognizedText.isEmpty()) Color.Gray else Color.Black,
+                                color = if (recognizedText.isEmpty()) colors.onSurfaceVariant else colors.onSurface,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "🛠️ السجلات (${logs.size})",
+                                text = "السجلات (${logs.size})",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
+                                color = colors.onSurface,
                                 modifier = Modifier.clickable { showLogs = !showLogs }
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Button(
                                     onClick = { showLogs = !showLogs },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(26.dp)
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
+                                    modifier = Modifier.height(28.dp)
                                 ) {
                                     Text(if (showLogs) "إخفاء السجل" else "عرض السجل", fontSize = 10.sp)
                                 }
                                 Button(
                                     onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                         val logText = AppLogger.getAllLogsText()
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("MushafQiyam Logs", logText))
+                                        clipboard?.setPrimaryClip(ClipData.newPlainText("MushafQiyam Logs", logText))
                                         Toast.makeText(context, "تم نسخ السجلات إلى الحافظة", Toast.LENGTH_SHORT).show()
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(26.dp)
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.secondary, contentColor = colors.onSecondary),
+                                    modifier = Modifier.height(28.dp)
                                 ) {
                                     Text("نسخ السجل", fontSize = 10.sp)
                                 }
@@ -1026,6 +1052,8 @@ fun MainAppScreen(
         PrayerSetupDialog(
             savedBookmark = savedBookmark,
             appVersion = MainActivity.APP_VERSION,
+            themeMode = themeMode,
+            onThemeModeChange = onThemeModeChange,
             onDismiss = { showPrayerSetupDialog = false },
             onCheckForUpdate = {
                 updateCheckState = UpdateCheckResult.Checking
@@ -1083,14 +1111,16 @@ fun MainAppScreen(
     }
 
     if (isInitializingReaderEngine) {
+        val colors = MaterialTheme.colorScheme
         Dialog(
             onDismissRequest = {},
             properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
         ) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color.White,
-                shadowElevation = 8.dp
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f)),
+                shadowElevation = 6.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -1100,7 +1130,7 @@ fun MainAppScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     CircularProgressIndicator(
-                        color = Color(0xFF0F5132),
+                        color = colors.primary,
                         strokeWidth = 3.dp,
                         modifier = Modifier.size(42.dp)
                     )
@@ -1109,13 +1139,13 @@ fun MainAppScreen(
                         text = "جاري تهيئة النظام...",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1E293B)
+                        color = colors.onSurface
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = initStepText,
                         fontSize = 13.sp,
-                        color = Color(0xFF64748B),
+                        color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -1130,6 +1160,8 @@ fun MainAppScreen(
                 lastSurah = savedBookmark.second,
                 lastAyah = savedBookmark.third,
                 appVersion = MainActivity.APP_VERSION,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
                 onStartRecitation = {
                     readerTarget = ReaderTarget.Discovery
                     currentScreen = AppScreen.Reading
@@ -1209,17 +1241,19 @@ fun MainAppScreen(
         AppScreen.Reading, AppScreen.Settings -> {
             val configuration = LocalConfiguration.current
             val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val colors = MaterialTheme.colorScheme
+            val extra = LocalMushafColors.current
 
-            Row(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+            Row(modifier = Modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
         if (isLandscape) {
             // Left Navigation Rail
             Surface(
-                color = Color(0xFF1B5E20),
-                modifier = Modifier.fillMaxHeight().width(72.dp)
+                color = extra.chromeBackground,
+                modifier = Modifier.fillMaxHeight().width(68.dp)
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Column(
-                        modifier = Modifier.fillMaxHeight().padding(vertical = 12.dp, horizontal = 8.dp),
+                        modifier = Modifier.fillMaxHeight().padding(vertical = 10.dp, horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1238,7 +1272,13 @@ fun MainAppScreen(
                             isListening = false
                             currentScreen = AppScreen.Welcome
                         }) {
-                            Icon(Icons.Default.Close, "العودة للرئيسية", tint = Color.White)
+                            Icon(Icons.Default.Close, "العودة للرئيسية", tint = colors.onSurface)
+                        }
+
+                        IconButton(onClick = {
+                            onThemeModeChange(nextThemeMode(themeMode))
+                        }) {
+                            Icon(themeModeIcon(themeMode), "تبديل المظهر", tint = colors.secondary)
                         }
 
                         IconButton(onClick = {
@@ -1247,7 +1287,7 @@ fun MainAppScreen(
                                 Toast.makeText(context, "تم حفظ المرجعية: ${record.surahName} — آية ${record.ayah}", Toast.LENGTH_SHORT).show()
                             }
                         }) {
-                            Icon(Icons.Outlined.BookmarkAdd, "حفظ مرجعية", tint = Color.White)
+                            Icon(Icons.Outlined.BookmarkAdd, "حفظ مرجعية", tint = colors.onSurface)
                         }
 
                         IconButton(onClick = {
@@ -1257,59 +1297,77 @@ fun MainAppScreen(
                             }
                             showPrayerSetupDialog = true
                         }) {
-                            Icon(Icons.Outlined.Settings, "الإعدادات", tint = Color.White)
+                            Icon(Icons.Outlined.Settings, "الإعدادات", tint = colors.onSurface)
                         }
 
                         IconButton(onClick = { isScrollMode = !isScrollMode }) {
-                            Icon(if (isScrollMode) Icons.Outlined.FormatLineSpacing else Icons.Outlined.AutoStories, "وضع القراءة", tint = Color.White)
+                            Icon(if (isScrollMode) Icons.Outlined.FormatLineSpacing else Icons.Outlined.AutoStories, "وضع القراءة", tint = colors.onSurface)
                         }
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             IconButton(onClick = { if (currentPage < 604) currentPage++ }) {
-                                Icon(Icons.Default.ChevronRight, "التالي", tint = Color.White)
+                                Icon(Icons.Default.ChevronRight, "التالي", tint = colors.onSurface)
                             }
 
                             IconButton(
                                 onClick = { showJumpDialog = true },
-                                modifier = Modifier.padding(vertical = 8.dp)
+                                modifier = Modifier.padding(vertical = 4.dp)
                             ) {
-                                Icon(Icons.Outlined.MenuBook, contentDescription = "السور", tint = Color.White)
+                                Icon(Icons.Outlined.MenuBook, contentDescription = "السور", tint = colors.primary)
                             }
 
                             IconButton(onClick = { if (currentPage > 1) currentPage-- }) {
-                                Icon(Icons.Default.ChevronLeft, "السابق", tint = Color.White)
+                                Icon(Icons.Default.ChevronLeft, "السابق", tint = colors.onSurface)
                             }
                         }
 
                         if (!hasMicPermission) {
-                            IconButton(onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }) {
-                                Icon(Icons.Outlined.MicNone, "صلاحية الميكروفون", tint = Color.Gray)
+                            IconButton(
+                                onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceVariant)
+                            ) {
+                                Icon(Icons.Outlined.MicNone, "صلاحية الميكروفون", tint = colors.onSurfaceVariant)
                             }
                         } else {
-                            IconButton(onClick = {
-                                if (isListening) {
-                                    audioRecognizer?.stopListening()
-                                    isListening = false
-                                } else {
-                                    if (!isDiscoveryMode) {
-                                        QuranVocabularyFilter.resetPointerToSurahAyah(activeSurah, activeAyah)
+                            IconButton(
+                                onClick = {
+                                    if (isListening) {
+                                        audioRecognizer?.stopListening()
+                                        isListening = false
                                     } else {
-                                        QuranVocabularyFilter.enterDiscoveryMode("Start Listening")
+                                        if (!isDiscoveryMode) {
+                                            QuranVocabularyFilter.resetPointerToSurahAyah(activeSurah, activeAyah)
+                                        } else {
+                                            QuranVocabularyFilter.enterDiscoveryMode("Start Listening")
+                                        }
+                                        val started = audioRecognizer?.startListening() == true
+                                        isListening = started
                                     }
-                                    val started = audioRecognizer?.startListening() == true
-                                    isListening = started
-                                }
-                            }) {
+                                },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isListening) colors.primary else colors.surfaceVariant)
+                            ) {
                                 Icon(
                                     if (isListening) Icons.Default.GraphicEq else Icons.Outlined.MicNone,
                                     "استماع",
-                                    tint = if (isListening) Color(0xFF00E676) else Color.White
+                                    tint = if (isListening) colors.onPrimary else colors.primary
                                 )
                             }
                         }
                     }
                 }
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(1.dp)
+                    .background(extra.chromeBorder)
+            )
         }
 
         Column(
@@ -1320,14 +1378,14 @@ fun MainAppScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
-                        .background(Color.LightGray)
+                        .height(3.dp)
+                        .background(extra.chromeBorder.copy(alpha = 0.5f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(fraction = audioLevel.coerceIn(0.05f, 1.0f))
-                            .background(Color(0xFF2E7D32))
+                            .background(extra.listeningWaveAccent)
                     )
                 }
             }
@@ -1335,8 +1393,8 @@ fun MainAppScreen(
             // Prayer Session Top Announcement Banner
             if (prayerManager.appMode == AppMode.PRAYER && !prayerBannerText.isNullOrBlank()) {
                 Surface(
-                    color = Color(0xFFE8F5E9),
-                    border = BorderStroke(1.dp, Color(0xFF81C784)),
+                    color = colors.surfaceVariant,
+                    border = BorderStroke(1.dp, colors.outline),
                     shape = RoundedCornerShape(0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1351,8 +1409,8 @@ fun MainAppScreen(
                             Text(
                                 text = prayerBannerText ?: "",
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF1B5E20),
+                                fontWeight = FontWeight.Medium,
+                                color = colors.primary,
                                 modifier = Modifier.weight(1f),
                                 textAlign = TextAlign.Center
                             )
@@ -1366,7 +1424,7 @@ fun MainAppScreen(
                                 Icon(
                                     Icons.Default.Close,
                                     contentDescription = "إنهاء وضع الصلاة",
-                                    tint = Color(0xFF2E7D32),
+                                    tint = colors.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -1375,31 +1433,65 @@ fun MainAppScreen(
                 }
             }
 
-            // Portrait Top Header: Surah Name (Right) & Page Number (Left) - Transparent background over page
+            // Portrait Top Header: Surah Name, Page Badge, and 1-tap Theme Toggle
             if (!isLandscape) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showJumpDialog = true }
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val surahText = if (MushafPageRepository.isMetadataInitialized) {
-                            MushafPageRepository.getSurahName(activeSurah)
-                        } else ""
-                        Text(
-                            text = surahText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF1B5E20)
-                        )
-                        Text(
-                            text = "صفحة $currentPage",
-                            fontSize = 13.sp,
-                            color = Color(0xFF455A64)
-                        )
+                Surface(
+                    color = extra.chromeBackground,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val surahText = if (MushafPageRepository.isMetadataInitialized) {
+                                    MushafPageRepository.getSurahName(activeSurah)
+                                } else ""
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { showJumpDialog = true }
+                                ) {
+                                    Text(
+                                        text = surahText,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.onSurface
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .background(colors.surfaceVariant, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = "ص $currentPage",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.primary
+                                        )
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = { onThemeModeChange(nextThemeMode(themeMode)) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = themeModeIcon(themeMode),
+                                        contentDescription = "تبديل المظهر",
+                                        tint = colors.secondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Divider(color = extra.chromeBorder, thickness = 1.dp)
                     }
                 }
             }
@@ -1460,114 +1552,123 @@ fun MainAppScreen(
             if (!isLandscape) {
                 // Fixed Bottom Bar
                 Surface(
-                    color = Color(0xFF1B5E20),
+                    color = extra.chromeBackground,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (prayerManager.appMode == AppMode.FREE_READING) {
-                                        if (hasRecitedAnyVerse && activeWordProgress >= 0.65f) {
-                                            saveNextVerseAsBookmark(activeSurah, activeAyah)
+                    Column {
+                        Divider(color = extra.chromeBorder, thickness = 1.dp)
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        if (prayerManager.appMode == AppMode.FREE_READING) {
+                                            if (hasRecitedAnyVerse && activeWordProgress >= 0.65f) {
+                                                saveNextVerseAsBookmark(activeSurah, activeAyah)
+                                            } else {
+                                                saveBookmark(currentPage, activeSurah, activeAyah)
+                                            }
                                         } else {
-                                            saveBookmark(currentPage, activeSurah, activeAyah)
+                                            prayerManager.exitPrayerMode()
+                                            prayerBannerText = null
                                         }
-                                    } else {
-                                        prayerManager.exitPrayerMode()
-                                        prayerBannerText = null
-                                    }
-                                    audioRecognizer?.stopListening()
-                                    isListening = false
-                                    currentScreen = AppScreen.Welcome
-                                },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(Icons.Default.Close, "العودة للرئيسية", tint = Color.White)
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    coroutineScope.launch {
-                                        val record = BookmarkRepository.addOrUpdateBookmark(context, currentPage, activeSurah, activeAyah)
-                                        Toast.makeText(context, "تم حفظ المرجعية: ${record.surahName} — آية ${record.ayah}", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(Icons.Outlined.BookmarkAdd, "حفظ مرجعية", tint = Color.White)
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    if (isListening) {
                                         audioRecognizer?.stopListening()
                                         isListening = false
-                                    }
-                                    showPrayerSetupDialog = true
-                                },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(Icons.Outlined.Settings, "الإعدادات", tint = Color.White)
-                            }
-
-                            IconButton(
-                                onClick = { isScrollMode = !isScrollMode },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(if (isScrollMode) Icons.Outlined.FormatLineSpacing else Icons.Outlined.AutoStories, "وضع القراءة", tint = Color.White)
-                            }
-
-                            IconButton(
-                                onClick = { if (currentPage < 604) currentPage++ },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(Icons.Default.ChevronRight, "التالي", tint = Color.White)
-                            }
-
-                            IconButton(
-                                onClick = { if (currentPage > 1) currentPage-- },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(Icons.Default.ChevronLeft, "السابق", tint = Color.White)
-                            }
-
-                            if (!hasMicPermission) {
-                                IconButton(
-                                    onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                                    modifier = Modifier.size(44.dp)
+                                        currentScreen = AppScreen.Welcome
+                                    },
+                                    modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Outlined.MicNone, "صلاحية الميكروفون", tint = Color.Gray)
+                                    Icon(Icons.Default.Close, "العودة للرئيسية", tint = colors.onSurface)
                                 }
-                            } else {
+
+                                IconButton(
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            val record = BookmarkRepository.addOrUpdateBookmark(context, currentPage, activeSurah, activeAyah)
+                                            Toast.makeText(context, "تم حفظ المرجعية: ${record.surahName} — آية ${record.ayah}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Outlined.BookmarkAdd, "حفظ مرجعية", tint = colors.onSurface)
+                                }
+
                                 IconButton(
                                     onClick = {
                                         if (isListening) {
                                             audioRecognizer?.stopListening()
                                             isListening = false
-                                        } else {
-                                            if (!isDiscoveryMode) {
-                                                QuranVocabularyFilter.resetPointerToSurahAyah(activeSurah, activeAyah)
-                                            } else {
-                                                QuranVocabularyFilter.enterDiscoveryMode("Start Listening")
-                                            }
-                                            val started = audioRecognizer?.startListening() == true
-                                            isListening = started
                                         }
+                                        showPrayerSetupDialog = true
                                     },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(
-                                        if (isListening) Icons.Default.GraphicEq else Icons.Outlined.MicNone,
-                                        "استماع",
-                                        tint = if (isListening) Color(0xFF00E676) else Color.White
-                                    )
+                                    Icon(Icons.Outlined.Settings, "الإعدادات", tint = colors.onSurface)
+                                }
+
+                                IconButton(
+                                    onClick = { isScrollMode = !isScrollMode },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(if (isScrollMode) Icons.Outlined.FormatLineSpacing else Icons.Outlined.AutoStories, "وضع القراءة", tint = colors.onSurface)
+                                }
+
+                                IconButton(
+                                    onClick = { if (currentPage < 604) currentPage++ },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Default.ChevronRight, "التالي", tint = colors.onSurface)
+                                }
+
+                                IconButton(
+                                    onClick = { if (currentPage > 1) currentPage-- },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Default.ChevronLeft, "السابق", tint = colors.onSurface)
+                                }
+
+                                if (!hasMicPermission) {
+                                    IconButton(
+                                        onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceVariant)
+                                    ) {
+                                        Icon(Icons.Outlined.MicNone, "صلاحية الميكروفون", tint = colors.onSurfaceVariant)
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            if (isListening) {
+                                                audioRecognizer?.stopListening()
+                                                isListening = false
+                                            } else {
+                                                if (!isDiscoveryMode) {
+                                                    QuranVocabularyFilter.resetPointerToSurahAyah(activeSurah, activeAyah)
+                                                } else {
+                                                    QuranVocabularyFilter.enterDiscoveryMode("Start Listening")
+                                                }
+                                                val started = audioRecognizer?.startListening() == true
+                                                isListening = started
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isListening) colors.primary else colors.surfaceVariant)
+                                    ) {
+                                        Icon(
+                                            if (isListening) Icons.Default.GraphicEq else Icons.Outlined.MicNone,
+                                            "استماع",
+                                            tint = if (isListening) colors.onPrimary else colors.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1578,6 +1679,20 @@ fun MainAppScreen(
         }
     }
 }
+}
+
+private fun nextThemeMode(current: AppThemeMode): AppThemeMode = when (current) {
+    AppThemeMode.SYSTEM -> AppThemeMode.LIGHT
+    AppThemeMode.LIGHT -> AppThemeMode.SEPIA
+    AppThemeMode.SEPIA -> AppThemeMode.DARK
+    AppThemeMode.DARK -> AppThemeMode.SYSTEM
+}
+
+private fun themeModeIcon(mode: AppThemeMode) = when (mode) {
+    AppThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto
+    AppThemeMode.LIGHT -> Icons.Outlined.LightMode
+    AppThemeMode.SEPIA -> Icons.Outlined.BrightnessMedium
+    AppThemeMode.DARK -> Icons.Outlined.DarkMode
 }
 
 private fun performCompleteExit(activity: ComponentActivity?, audioRecognizer: AudioRecognizer?) {
@@ -1599,6 +1714,7 @@ fun QiyamNextPairDialog(
     onContinueNextPair: () -> Unit,
     onFinishPrayer: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
@@ -1608,10 +1724,10 @@ fun QiyamNextPairDialog(
                 .fillMaxWidth(0.92f)
                 .wrapContentHeight()
                 .padding(vertical = 16.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFFFCFDF9),
-            tonalElevation = 6.dp,
-            shadowElevation = 8.dp
+            shape = RoundedCornerShape(20.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f)),
+            shadowElevation = 6.dp
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Column(
@@ -1621,17 +1737,17 @@ fun QiyamNextPairDialog(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "تقبل الله صلاتكم 🤲",
-                        fontSize = 22.sp,
+                        text = "تقبل الله صلاتكم",
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1B5E20),
+                        color = colors.primary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "اكتمل الشفع الحالي بنجاح. سيبدأ الشفع التالي من:\nسورة $nextSurahName (آية $nextAyah)",
                         fontSize = 15.sp,
-                        color = Color(0xFF263238),
+                        color = colors.onSurface,
                         textAlign = TextAlign.Center,
                         lineHeight = 22.sp
                     )
@@ -1639,7 +1755,7 @@ fun QiyamNextPairDialog(
                     Text(
                         text = "الميكروفون مستمر في الاستماع؛ يمكنك البدء بقراءة الفاتحة مباشرة للقيام للشفع التالي تلقائياً، أو الضغط على الزر أدناه.",
                         fontSize = 13.sp,
-                        color = Color(0xFF546E7A),
+                        color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         lineHeight = 19.sp
                     )
@@ -1653,14 +1769,16 @@ fun QiyamNextPairDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B5E20))
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.primary,
+                                contentColor = colors.onPrimary
+                            )
                         ) {
                             Text(
                                 text = "بدء الركعتين التاليتين من حيث توقفت",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -1669,14 +1787,14 @@ fun QiyamNextPairDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.5.dp, Color(0xFF1B5E20))
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.outline)
                         ) {
                             Text(
                                 text = "العودة لشاشة الإعدادات",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1B5E20),
+                                color = colors.onSurface,
                                 textAlign = TextAlign.Center
                             )
                         }

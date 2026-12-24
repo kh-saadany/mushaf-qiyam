@@ -41,15 +41,10 @@ import com.mushafqiyam.QuranVocabularyFilter
 import com.mushafqiyam.search.QuranSearchEngine
 import com.mushafqiyam.search.SearchHistoryManager
 import com.mushafqiyam.search.SearchResultItem
+import com.mushafqiyam.ui.theme.LocalMushafColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-
-private val BgColor = Color(0xFFF7F6F2)
-private val PrimaryEmerald = Color(0xFF0F5132)
-private val DarkSlate = Color(0xFF1E293B)
-private val CardBg = Color(0xFFFFFFFF)
-private val HighlightYellow = Color(0xFFFFF59D)
 
 sealed interface SearchDisplayItem {
     val globalIndex: Int
@@ -98,6 +93,8 @@ fun SearchScreen(
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val colors = MaterialTheme.colorScheme
+    val extra = LocalMushafColors.current
 
     var searchQuery by remember { mutableStateOf("") }
     var displayedResults by remember { mutableStateOf<List<SearchDisplayItem>>(emptyList()) }
@@ -167,8 +164,8 @@ fun SearchScreen(
                         Text(
                             text = "البحث في القرآن الكريم",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = DarkSlate
+                            fontSize = 19.sp,
+                            color = colors.onBackground
                         )
                     },
                     navigationIcon = {
@@ -179,14 +176,14 @@ fun SearchScreen(
                             Icon(
                                 imageVector = Icons.Default.ArrowForward,
                                 contentDescription = "رجوع",
-                                tint = DarkSlate
+                                tint = colors.onBackground
                             )
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = BgColor)
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
                 )
             },
-            containerColor = BgColor
+            containerColor = colors.background
         ) { paddingValues ->
             Column(
                 modifier = modifier
@@ -209,7 +206,7 @@ fun SearchScreen(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = null,
-                            tint = PrimaryEmerald
+                            tint = colors.primary
                         )
                     },
                     trailingIcon = {
@@ -219,7 +216,7 @@ fun SearchScreen(
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "مسح",
-                                        tint = Color(0xFF64748B)
+                                        tint = colors.onSurfaceVariant
                                     )
                                 }
                             }
@@ -238,7 +235,7 @@ fun SearchScreen(
                                 Icon(
                                     imageVector = if (isVoiceListening) Icons.Default.GraphicEq else Icons.Outlined.Mic,
                                     contentDescription = "البحث الصوتي",
-                                    tint = if (isVoiceListening) Color(0xFF00E676) else PrimaryEmerald,
+                                    tint = if (isVoiceListening) extra.listeningWaveAccent else colors.primary,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -247,10 +244,11 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = CardBg,
-                        unfocusedContainerColor = CardBg,
-                        focusedBorderColor = if (isVoiceListening) Color(0xFF00E676) else PrimaryEmerald,
-                        unfocusedBorderColor = if (isVoiceListening) Color(0xFF00E676) else Color(0xFFCBD5E1)
+                        focusedContainerColor = colors.surface,
+                        unfocusedContainerColor = colors.surface,
+                        focusedBorderColor = if (isVoiceListening) extra.listeningWaveAccent else colors.primary,
+                        unfocusedBorderColor = if (isVoiceListening) extra.listeningWaveAccent else colors.outline,
+                        cursorColor = colors.primary
                     ),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -267,11 +265,11 @@ fun SearchScreen(
                 // Voice Listening Active Banner
                 if (isVoiceListening) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    Card(
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9)),
-                        border = BorderStroke(1.dp, Color(0xFF81C784))
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surfaceVariant,
+                        border = BorderStroke(1.dp, colors.secondary.copy(alpha = 0.7f))
                     ) {
                         Row(
                             modifier = Modifier
@@ -284,7 +282,7 @@ fun SearchScreen(
                                 Icon(
                                     imageVector = Icons.Default.Mic,
                                     contentDescription = null,
-                                    tint = PrimaryEmerald,
+                                    tint = colors.secondary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -293,13 +291,13 @@ fun SearchScreen(
                                         text = "جاري الإنصات لتلاوتك...",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = PrimaryEmerald
+                                        color = colors.onSurface
                                     )
                                     if (voiceStreamingText.isNotBlank()) {
                                         Text(
                                             text = "المقروء: $voiceStreamingText",
                                             fontSize = 12.sp,
-                                            color = Color(0xFF2E7D32),
+                                            color = colors.primary,
                                             maxLines = 1
                                         )
                                     }
@@ -308,9 +306,9 @@ fun SearchScreen(
 
                             Button(
                                 onClick = onStopVoiceListening,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828)),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.error),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -339,14 +337,14 @@ fun SearchScreen(
                         Text(
                             text = countText,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF455A64)
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurfaceVariant
                         )
                         if (searchElapsedMs > 0) {
                             Text(
                                 text = "${searchElapsedMs}ms",
                                 fontSize = 11.sp,
-                                color = Color(0xFF94A3B8)
+                                color = colors.onSurfaceVariant.copy(alpha = 0.7f)
                             )
                         }
                     }
@@ -397,12 +395,13 @@ fun SearchScreen(
                             .weight(1f),
                         contentAlignment = Alignment.Center
                     ) {
-                        Card(
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth(0.9f)
                                 .padding(16.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = CardBg)
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f))
                         ) {
                             Column(
                                 modifier = Modifier
@@ -414,13 +413,13 @@ fun SearchScreen(
                                     text = "لم يتم العثور على نتائج مطابقة",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = DarkSlate
+                                    color = colors.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "تأكد من كتابة الكلمات بدقة، أو ابحث بجزء أصغر من الآية.",
                                     fontSize = 13.sp,
-                                    color = Color(0xFF64748B),
+                                    color = colors.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
                             }
@@ -447,7 +446,7 @@ fun SearchScreen(
                                     text = "عمليات البحث الأخيرة",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF475569)
+                                    color = colors.onSurfaceVariant
                                 )
                                 TextButton(
                                     onClick = {
@@ -458,8 +457,8 @@ fun SearchScreen(
                                     Text(
                                         text = "مسح الكل",
                                         fontSize = 12.sp,
-                                        color = Color(0xFFC62828),
-                                        fontWeight = FontWeight.SemiBold
+                                        color = colors.error,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                             }
@@ -478,9 +477,9 @@ fun SearchScreen(
                                                 recentSearches = SearchHistoryManager.addSearchQuery(context, queryItem)
                                                 searchQuery = queryItem
                                             },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = CardBg,
-                                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = colors.surface,
+                                        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f))
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -496,7 +495,7 @@ fun SearchScreen(
                                                 Icon(
                                                     imageVector = Icons.Default.History,
                                                     contentDescription = null,
-                                                    tint = PrimaryEmerald,
+                                                    tint = colors.secondary,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(10.dp))
@@ -504,7 +503,7 @@ fun SearchScreen(
                                                     text = queryItem,
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.Medium,
-                                                    color = DarkSlate,
+                                                    color = colors.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -518,7 +517,7 @@ fun SearchScreen(
                                                 Icon(
                                                     imageVector = Icons.Default.Close,
                                                     contentDescription = "حذف",
-                                                    tint = Color(0xFF94A3B8),
+                                                    tint = colors.onSurfaceVariant,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                             }
@@ -536,7 +535,7 @@ fun SearchScreen(
                                 Text(
                                     text = "اكتب كلمة أو آية للبحث، أو اضغط أيقونة الميكروفون للبحث الصوتي.",
                                     fontSize = 13.sp,
-                                    color = Color(0xFF64748B),
+                                    color = colors.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(horizontal = 24.dp)
                                 )
@@ -554,13 +553,15 @@ private fun SearchResultCard(
     item: SearchDisplayItem,
     onClick: () -> Unit
 ) {
-    Card(
+    val colors = MaterialTheme.colorScheme
+    val extra = LocalMushafColors.current
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBg),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f))
     ) {
         Column(
             modifier = Modifier
@@ -578,20 +579,20 @@ private fun SearchResultCard(
                         text = "${item.surahName} — آية ${item.ayah}",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = PrimaryEmerald
+                        color = colors.primary
                     )
                     if (item.isExactMatch) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
-                                .background(Color(0xFFE8F5E9), RoundedCornerShape(4.dp))
+                                .background(colors.surfaceVariant, RoundedCornerShape(6.dp))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = "تطابق تام",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = PrimaryEmerald
+                                color = colors.secondary
                             )
                         }
                     }
@@ -600,14 +601,14 @@ private fun SearchResultCard(
                 // Page badge
                 Box(
                     modifier = Modifier
-                        .background(Color(0xFFF1F5F9), RoundedCornerShape(6.dp))
+                        .background(colors.surfaceVariant, RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
                         text = "ص ${item.page}",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF455A64)
+                        fontWeight = FontWeight.Medium,
+                        color = colors.onSurfaceVariant
                     )
                 }
             }
@@ -615,9 +616,14 @@ private fun SearchResultCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Uthmani Verse Text with clean highlighting
-            val styledText = remember(item) {
+            val styledText = remember(item, extra.activeHighlightFill, colors.onSurface) {
                 if (item is SearchDisplayItem.TextMatch && item.item.highlightRanges.isNotEmpty()) {
-                    buildHighlightedUthmaniString(item.item.entry.uthmaniText, item.item.highlightRanges)
+                    buildHighlightedUthmaniString(
+                        fullText = item.item.entry.uthmaniText,
+                        highlightRanges = item.item.highlightRanges,
+                        highlightBg = extra.activeHighlightFill,
+                        highlightFg = colors.onSurface
+                    )
                 } else {
                     AnnotatedString(item.uthmaniText)
                 }
@@ -626,7 +632,7 @@ private fun SearchResultCard(
             Text(
                 text = styledText,
                 fontSize = 17.sp,
-                color = DarkSlate,
+                color = colors.onSurface,
                 lineHeight = 28.sp,
                 textAlign = TextAlign.Start
             )
@@ -636,7 +642,9 @@ private fun SearchResultCard(
 
 private fun buildHighlightedUthmaniString(
     fullText: String,
-    highlightRanges: List<IntRange>
+    highlightRanges: List<IntRange>,
+    highlightBg: Color,
+    highlightFg: Color
 ): AnnotatedString {
     return buildAnnotatedString {
         append(fullText)
@@ -646,8 +654,8 @@ private fun buildHighlightedUthmaniString(
             if (start < end) {
                 addStyle(
                     style = SpanStyle(
-                        background = HighlightYellow,
-                        color = PrimaryEmerald,
+                        background = highlightBg,
+                        color = highlightFg,
                         fontWeight = FontWeight.Bold
                     ),
                     start = start,

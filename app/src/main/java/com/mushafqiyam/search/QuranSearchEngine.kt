@@ -235,6 +235,19 @@ object QuranSearchEngine {
                 }
             }
 
+            if (ch == 'ء') {
+                var j = i + 1
+                while (j < len && isDiacriticOnly(textWithTashkeel[j])) {
+                    j++
+                }
+                if (j < len && textWithTashkeel[j] == 'ا') {
+                    sb.append('ا')
+                    lastSpace = false
+                    i = j + 1
+                    continue
+                }
+            }
+
             if (ch == '\u0670') {
                 sb.append('ا')
                 lastSpace = false

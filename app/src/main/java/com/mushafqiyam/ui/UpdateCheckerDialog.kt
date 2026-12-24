@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -41,12 +42,14 @@ fun UpdateCheckerDialog(
     if (state is UpdateCheckResult.Idle) return
 
     val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
 
     Dialog(onDismissRequest = onDismiss) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color.White,
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f)),
                 shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -61,7 +64,7 @@ fun UpdateCheckerDialog(
                     when (state) {
                         is UpdateCheckResult.Checking -> {
                             CircularProgressIndicator(
-                                color = Color(0xFF0F5132),
+                                color = colors.primary,
                                 strokeWidth = 3.dp,
                                 modifier = Modifier.size(44.dp)
                             )
@@ -70,13 +73,13 @@ fun UpdateCheckerDialog(
                                 text = "جاري التحقق من وجود تحديث...",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1E293B)
+                                color = colors.onSurface
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "الاتصال بخادم الإصدارات على GitHub...",
                                 fontSize = 13.sp,
-                                color = Color(0xFF64748B),
+                                color = colors.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -85,7 +88,7 @@ fun UpdateCheckerDialog(
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = Color(0xFF0F5132),
+                                tint = colors.primary,
                                 modifier = Modifier.size(52.dp)
                             )
                             Spacer(modifier = Modifier.height(14.dp))
@@ -93,20 +96,23 @@ fun UpdateCheckerDialog(
                                 text = "أنت تستخدم أحدث إصدار",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1E293B)
+                                color = colors.onSurface
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "الإصدار المثبت (${state.currentVersion}) هو أحدث إصدار متوفر حالياً.",
                                 fontSize = 13.sp,
-                                color = Color(0xFF64748B),
+                                color = colors.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(20.dp))
                             Button(
                                 onClick = onDismiss,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F5132)),
-                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary
+                                ),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth(0.5f)
                             ) {
                                 Text("حسناً", fontWeight = FontWeight.Bold)
@@ -116,10 +122,10 @@ fun UpdateCheckerDialog(
                         is UpdateCheckResult.UpdateAvailable -> {
                             val rel = state.release
                             Text(
-                                text = "يتوفر تحديث جديد للتطبيق 🎉",
+                                text = "يتوفر تحديث جديد للتطبيق",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1E293B),
+                                color = colors.onSurface,
                                 textAlign = TextAlign.Center
                             )
 
@@ -128,26 +134,26 @@ fun UpdateCheckerDialog(
                             // Version badges
                             Row(
                                 modifier = Modifier
-                                    .background(Color(0xFFE8F5E9), RoundedCornerShape(8.dp))
+                                    .background(colors.surfaceVariant, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "v${state.currentVersion}",
                                     fontSize = 13.sp,
-                                    color = Color(0xFF455A64)
+                                    color = colors.onSurfaceVariant
                                 )
                                 Text(
                                     text = "  ←  ",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF0F5132)
+                                    color = colors.secondary
                                 )
                                 Text(
                                     text = "v${rel.versionString}",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF0F5132)
+                                    color = colors.primary
                                 )
                             }
 
@@ -158,7 +164,7 @@ fun UpdateCheckerDialog(
                                 Text(
                                     text = "حجم التحديث: $sizeMb ميجابايت ($typeLabel)",
                                     fontSize = 12.sp,
-                                    color = Color(0xFF64748B)
+                                    color = colors.onSurfaceVariant
                                 )
                             }
 
@@ -168,14 +174,14 @@ fun UpdateCheckerDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(max = 160.dp)
-                                        .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
+                                        .background(colors.surfaceVariant, RoundedCornerShape(10.dp))
                                         .padding(10.dp)
                                         .verticalScroll(rememberScrollState())
                                 ) {
                                     Text(
                                         text = rel.body.trim(),
                                         fontSize = 12.sp,
-                                        color = Color(0xFF334155),
+                                        color = colors.onSurface,
                                         lineHeight = 18.sp
                                     )
                                 }
@@ -190,8 +196,11 @@ fun UpdateCheckerDialog(
                                     openUrlSafely(context, dlUrl)
                                     onDismiss()
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F5132)),
-                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary
+                                ),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -209,9 +218,9 @@ fun UpdateCheckerDialog(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("عرض صفحة الإصدار على GitHub", fontSize = 13.sp, color = Color(0xFF0F5132))
+                                Text("عرض صفحة الإصدار على GitHub", fontSize = 13.sp, color = colors.primary)
                             }
                         }
 
@@ -219,7 +228,7 @@ fun UpdateCheckerDialog(
                             Icon(
                                 imageVector = Icons.Default.ErrorOutline,
                                 contentDescription = null,
-                                tint = Color(0xFFC62828),
+                                tint = colors.error,
                                 modifier = Modifier.size(48.dp)
                             )
                             Spacer(modifier = Modifier.height(12.dp))
@@ -227,13 +236,13 @@ fun UpdateCheckerDialog(
                                 text = "تعذر التحقق من التحديثات",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1E293B)
+                                color = colors.onSurface
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = state.message,
                                 fontSize = 13.sp,
-                                color = Color(0xFF64748B),
+                                color = colors.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(18.dp))
@@ -244,12 +253,13 @@ fun UpdateCheckerDialog(
                             ) {
                                 OutlinedButton(
                                     onClick = onRetry,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, colors.outline),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("إعادة المحاولة", fontSize = 13.sp)
+                                    Text("إعادة المحاولة", fontSize = 13.sp, color = colors.onSurface)
                                 }
 
                                 Button(
@@ -257,8 +267,11 @@ fun UpdateCheckerDialog(
                                         openUrlSafely(context, state.releasesPageUrl)
                                         onDismiss()
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F5132)),
-                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.primary,
+                                        contentColor = colors.onPrimary
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("صفحة الإصدارات", fontSize = 13.sp)

@@ -1,16 +1,12 @@
----
-trigger: always_on
----
+# Local Orchestrated Collaboration Rule
 
-# Google AI Studio Collaboration Rule (Executive Engineer)
-
-You are collaborating on this project with **Google AI Studio** (acting as the Architect) via GitHub as defined in `COLLABORATION.md`.
+The previous external handoff workflow with Google AI Studio is **retired**. Neon and Carbon now operate directly inside this local workspace through **Orchestrator**.
 
 ## Permanent Directives
-1. **Always Consult Contract:** Read `COLLABORATION.md` at the start of any new session or when requested.
-2. **Operate Strictly as Executive Engineer:**
-   - Execute local tasks: run builds, install packages, run tests, fix runtime bugs.
-   - Respect architectural decisions made by the Architect in Google AI Studio.
+1. **No Handoff Prompt:**
+   - Do **NOT** emit `### [HANDOFF PROMPT]` blocks at the end of responses.
+2. **Direct Local Execution:**
+   - Execute architectural planning, code reviews, edits, tests, and local Git operations directly inside this workspace under Orchestrator.
 3. **Explicit Permissions & Boundaries:**
    - **Allowed Autonomously:**
      - Reading files, exploring workspace.
@@ -26,5 +22,3 @@ You are collaborating on this project with **Google AI Studio** (acting as the A
    - **Strictly Forbidden:**
      - Force-pushing (`git push --force`) to any branch.
      - Committing `.env` files, API keys, credentials, keystores, or sensitive tokens.
-4. **Handoff Requirement:**
-   - Conclude every completed task with the copy-ready `### [HANDOFF PROMPT]` block addressed to Google AI Studio.

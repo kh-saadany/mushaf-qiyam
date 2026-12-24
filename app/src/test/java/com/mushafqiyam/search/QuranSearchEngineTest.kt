@@ -114,10 +114,11 @@ class QuranSearchEngineTest {
         assertEquals(1, res2.totalMatches)
         assertEquals(3, res2.results[0].entry.ayah)
 
-        // Query 3: "الم" (Literal Muqattaat search)
+        // Query 3: "الم" (Literal Muqattaat search: Surah 2:1 exact Tier 0 + Surah 1:6 "ٱلْمُسْتَقِيمَ" substring Tier 1)
         val res3 = QuranSearchEngine.search("الم")
-        assertEquals(1, res3.totalMatches)
+        assertEquals(2, res3.totalMatches)
         assertEquals(1, res3.results[0].entry.ayah)
+        assertEquals(0, res3.results[0].matchTier)
 
         // Query 4: "الرحمن" (Standard Uthmani word without dagger alef)
         val res4 = QuranSearchEngine.search("الرحمن")

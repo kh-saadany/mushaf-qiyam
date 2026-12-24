@@ -24,8 +24,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import com.mushafqiyam.ui.theme.LocalMushafColors
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -216,6 +219,7 @@ fun MushafPageViewer(
             }
 
             if (shouldShowPeek && peekText.isNotEmpty()) {
+                val extraColors = LocalMushafColors.current
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -230,13 +234,14 @@ fun MushafPageViewer(
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         Text(
                             text = peekText,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            color = extraColors.peekOverlayText,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
-                                .background(Color(0xCC000000), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .background(extraColors.peekOverlayBg, RoundedCornerShape(12.dp))
+                                .border(1.dp, extraColors.chromeBorder, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
                         )
                     }
                 }
@@ -305,6 +310,34 @@ private fun MushafSinglePageCanvas(
     var tapCount by remember { mutableIntStateOf(0) }
     var lastTapTime by remember { mutableStateOf(0L) }
 
+    val extra = LocalMushafColors.current
+    val colors = MaterialTheme.colorScheme
+    val pageColorFilter = remember(extra.isDarkPages, extra.isSepiaPages) {
+        when {
+            extra.isDarkPages -> ColorFilter.colorMatrix(
+                ColorMatrix(
+                    floatArrayOf(
+                        -0.83f, 0f, 0f, 0f, 228f,
+                        0f, -0.82f, 0f, 0f, 228f,
+                        0f, 0f, -0.80f, 0f, 220f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+            )
+            extra.isSepiaPages -> ColorFilter.colorMatrix(
+                ColorMatrix(
+                    floatArrayOf(
+                        0.96f, 0f, 0f, 0f, 0f,
+                        0f, 0.92f, 0f, 0f, 0f,
+                        0f, 0f, 0.84f, 0f, 0f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+            )
+            else -> null
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -315,9 +348,9 @@ private fun MushafSinglePageCanvas(
             modifier = Modifier
                 .fillMaxHeight()
                 .aspectRatio(1200f / 1941f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFFFFFDF5))
-                .border(1.dp, Color(0xFFD7CCC8), RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .background(extra.pageBackground)
+                .border(1.dp, extra.chromeBorder.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
                 .pointerInput(pageNumber) {
                     detectTapGestures(
                         onTap = { tapOffset ->
@@ -361,6 +394,7 @@ private fun MushafSinglePageCanvas(
                     bitmap = bmp,
                     contentDescription = "صفحة المصحف $pageNumber",
                     contentScale = ContentScale.FillBounds,
+                    colorFilter = pageColorFilter,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -370,7 +404,7 @@ private fun MushafSinglePageCanvas(
                     val cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                     val strokeWidth = 1.5.dp.toPx()
 
-                    // 1. Draw lookahead upcoming line with a subtle, soft translucent tint (~15% opacity)
+                    // 1. Draw lookahead upcoming line with a subtle, soft translucent tint
                     for (box in lookaheadBoxes) {
                         val left = box.normLeft * w
                         val top = box.normTop * h
@@ -378,7 +412,7 @@ private fun MushafSinglePageCanvas(
                         val boxH = (box.normBottom - box.normTop) * h
 
                         drawRoundRect(
-                            color = Color(0x184CAF50), // Subtle preview tint
+                            color = extra.lookaheadHighlightFill,
                             topLeft = Offset(left, top),
                             size = Size(boxW, boxH),
                             cornerRadius = cornerRadius
@@ -393,14 +427,14 @@ private fun MushafSinglePageCanvas(
                         val boxH = (box.normBottom - box.normTop) * h
 
                         drawRoundRect(
-                            color = Color(0x384CAF50),
+                            color = extra.activeHighlightFill,
                             topLeft = Offset(left, top),
                             size = Size(boxW, boxH),
                             cornerRadius = cornerRadius
                         )
 
                         drawRoundRect(
-                            color = Color(0xAA2E7D32),
+                            color = extra.activeHighlightBorder,
                             topLeft = Offset(left, top),
                             size = Size(boxW, boxH),
                             cornerRadius = cornerRadius,
@@ -410,7 +444,7 @@ private fun MushafSinglePageCanvas(
                 }
             } else if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color(0xFF2E7D32))
+                    CircularProgressIndicator(color = colors.primary)
                 }
             } else {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -422,17 +456,17 @@ private fun MushafSinglePageCanvas(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "⚠️ صورة الصفحة $pageNumber غير متوفرة على الجهاز",
+                            text = "صورة الصفحة $pageNumber غير متوفرة على الجهاز",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFC62828),
+                            color = colors.error,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "يرجى تثبيت النسخة الكاملة [full] مرة واحدة لنسخ صفحات المصحف الـ 604 إلى ذاكرة الجهاز.",
                             fontSize = 13.sp,
-                            color = Color.DarkGray,
+                            color = colors.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -464,19 +498,25 @@ fun SurahPagePickerDialog(
         }
     }
 
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        titleContentColor = colors.onSurface,
+        textContentColor = colors.onSurface,
+        shape = RoundedCornerShape(20.dp),
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("إغلاق")
+                Text("إغلاق", color = colors.primary, fontWeight = FontWeight.Medium)
             }
         },
         title = {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Text(
-                    text = "📖 الانتقال السريع إلى سورة أو صفحة",
-                    fontSize = 16.sp,
+                    text = "الانتقال السريع إلى سورة أو صفحة",
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -499,6 +539,13 @@ fun SurahPagePickerDialog(
                             label = { Text("رقم الصفحة (1 - 604)", fontSize = 12.sp) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colors.primary,
+                                unfocusedBorderColor = colors.outline,
+                                focusedLabelColor = colors.primary,
+                                cursorColor = colors.primary
+                            ),
                             modifier = Modifier.weight(1f)
                         )
                         Button(
@@ -511,9 +558,13 @@ fun SurahPagePickerDialog(
                                     firstVerse?.ayah ?: 1
                                 )
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.primary,
+                                contentColor = colors.onPrimary
+                            )
                         ) {
-                            Text("انتقال")
+                            Text("انتقال", fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -524,28 +575,36 @@ fun SurahPagePickerDialog(
                         onValueChange = { searchQuery = it },
                         label = { Text("بحث باسم السورة أو رقمها...", fontSize = 12.sp) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.primary,
+                            unfocusedBorderColor = colors.outline,
+                            focusedLabelColor = colors.primary,
+                            cursorColor = colors.primary
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(filteredSurahs) { surah ->
-                            Card(
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
                                         onSelectPage(surah.startPage, surah.number, 1)
                                     },
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F8E9))
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.surfaceVariant
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -553,12 +612,13 @@ fun SurahPagePickerDialog(
                                         text = "${surah.number}. ${surah.name}",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
-                                        color = Color(0xFF1B5E20)
+                                        color = colors.onSurface
                                     )
                                     Text(
                                         text = "ص ${surah.startPage} (${surah.verseCount} آية)",
                                         fontSize = 12.sp,
-                                        color = Color(0xFF558B2F)
+                                        color = colors.secondary,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                             }

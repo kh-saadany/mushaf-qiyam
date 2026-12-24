@@ -32,15 +32,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.mushafqiyam.ui.theme.AppThemeMode
 
 @Composable
 fun PrayerSetupDialog(
     savedBookmark: Triple<Int, Int, Int>?, // (page, surah, ayah)
     appVersion: String = MainActivity.APP_VERSION,
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
     onDismiss: () -> Unit,
     onCheckForUpdate: () -> Unit = {},
     onStartPrayer: (PrayerSessionConfig) -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     var isQiyamMode by remember { mutableStateOf(true) }
     var totalRakahs by remember { mutableIntStateOf(2) }
 
@@ -64,9 +68,9 @@ fun PrayerSetupDialog(
                 .fillMaxWidth(0.94f)
                 .wrapContentHeight()
                 .padding(vertical = 20.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFFFCFDF9),
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(20.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f)),
             shadowElevation = 8.dp
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -81,22 +85,76 @@ fun PrayerSetupDialog(
                         text = "الإعدادات",
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1B5E20),
+                        color = colors.primary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = "اضبط وضع الصلاة وخطة التلاوة التي ستقرؤها بعد سورة الفاتحة",
+                        text = "اضبط المظهر ووضع الصلاة وخطة التلاوة بعد سورة الفاتحة",
                         fontSize = 13.sp,
-                        color = Color(0xFF546E7A),
+                        color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Appearance / Theme Mode Selector
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surfaceVariant,
+                        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            Text(
+                                text = "المظهر",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    AppThemeMode.SYSTEM to "تلقائي",
+                                    AppThemeMode.LIGHT to "نهاري",
+                                    AppThemeMode.SEPIA to "دافئ",
+                                    AppThemeMode.DARK to "ليلي"
+                                ).forEach { (mode, label) ->
+                                    val selected = themeMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (selected) colors.primary else colors.surface)
+                                            .border(
+                                                1.dp,
+                                                if (selected) colors.primary else colors.outline.copy(alpha = 0.6f),
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable { onThemeModeChange(mode) }
+                                            .padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) colors.onPrimary else colors.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     // 1. Selector for Prayer Mode & Number of Rak'ahs
                     Row(
@@ -110,18 +168,18 @@ fun PrayerSetupDialog(
                             modifier = Modifier
                                 .weight(1.3f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(1.5.dp, Color(0xFF1B5E20), RoundedCornerShape(8.dp))
-                                .background(Color.White)
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, colors.outline, RoundedCornerShape(12.dp))
+                                .background(colors.surfaceVariant)
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
                                 text = "عدد الركعات",
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black,
+                                color = colors.onSurface,
                                 textAlign = TextAlign.Center
                             )
 
@@ -135,8 +193,8 @@ fun PrayerSetupDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(36.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (isSelected) Color(0xFF1B5E20) else Color(0xFFE8F5E9))
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSelected) colors.primary else colors.surface)
                                             .clickable {
                                                 isQiyamMode = false
                                                 totalRakahs = count
@@ -146,8 +204,8 @@ fun PrayerSetupDialog(
                                         Text(
                                             text = "$count",
                                             fontSize = 14.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = if (isSelected) Color.White else Color(0xFF1B5E20),
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) colors.onPrimary else colors.onSurface,
                                             textAlign = TextAlign.Center
                                         )
                                     }
@@ -160,9 +218,13 @@ fun PrayerSetupDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(1.5.dp, Color(0xFF1B5E20), RoundedCornerShape(8.dp))
-                                .background(if (isQiyamMode) Color(0xFF1B5E20) else Color(0xFFE8F5E9))
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    1.dp,
+                                    if (isQiyamMode) colors.primary else colors.outline,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .background(if (isQiyamMode) colors.primary else colors.surfaceVariant)
                                 .clickable {
                                     isQiyamMode = true
                                     totalRakahs = 2
@@ -175,31 +237,31 @@ fun PrayerSetupDialog(
                             ) {
                                 Text(
                                     text = "قيام الليل",
-                                    fontSize = 16.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isQiyamMode) Color.White else Color(0xFF1B5E20),
+                                    color = if (isQiyamMode) colors.onPrimary else colors.onSurface,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "ركعتان - ركعتان",
-                                    fontSize = 14.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (isQiyamMode) Color.White else Color(0xFF1B5E20),
+                                    color = if (isQiyamMode) colors.onPrimary.copy(alpha = 0.9f) else colors.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
                     // 2. Rak'ah Recitation Plans
                     Text(
                         text = "خطة التلاوة لكل ركعة:",
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF263238),
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -247,9 +309,10 @@ fun PrayerSetupDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, colors.outline)
                         ) {
-                            Text("إلغاء", fontSize = 15.sp, color = Color(0xFF455A64))
+                            Text("إلغاء", fontSize = 15.sp, color = colors.onSurfaceVariant)
                         }
 
                         Button(
@@ -271,20 +334,24 @@ fun PrayerSetupDialog(
                             modifier = Modifier
                                 .weight(1.5f)
                                 .height(48.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B5E20))
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.primary,
+                                contentColor = colors.onPrimary
+                            )
                         ) {
-                            Text("بدء الصلاة", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("بدء الصلاة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // App Information & Update Checker Card
-                    Card(
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F5F9))
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surfaceVariant,
+                        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.5f))
                     ) {
                         Row(
                             modifier = Modifier
@@ -298,21 +365,21 @@ fun PrayerSetupDialog(
                                     text = "مصحف القيام",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
-                                    color = Color(0xFF1E293B)
+                                    color = colors.onSurface
                                 )
                                 Text(
                                     text = "الإصدار: $appVersion",
                                     fontSize = 12.sp,
-                                    color = Color(0xFF64748B)
+                                    color = colors.onSurfaceVariant
                                 )
                             }
 
                             OutlinedButton(
                                 onClick = onCheckForUpdate,
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                border = BorderStroke(1.dp, Color(0xFF0F5132)),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF0F5132))
+                                border = BorderStroke(1.dp, colors.primary),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
@@ -323,7 +390,7 @@ fun PrayerSetupDialog(
                                 Text(
                                     text = "التحقق من التحديث",
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
                         }
@@ -347,19 +414,19 @@ private fun RakahPlanCard(
     savedBookmark: Triple<Int, Int, Int>?,
     allSurahs: List<MushafPageRepository.SurahInfo>
 ) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFFF1F8E9),
-        tonalElevation = 1.dp,
-        shadowElevation = 1.dp
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surfaceVariant,
+        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
                 text = "الركعة $rakahIndex",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF2E7D32)
+                color = colors.secondary
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -434,8 +501,9 @@ private fun RakahPlanCard(
                         modifier = Modifier
                             .weight(1.5f)
                             .height(46.dp)
-                            .border(1.dp, Color(0xFFBDBDBD), RoundedCornerShape(8.dp))
-                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, colors.outline, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surface)
                             .clickable { showSurahPicker = true }
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.CenterStart
@@ -448,9 +516,10 @@ private fun RakahPlanCard(
                             Text(
                                 text = currentSurahInfo?.name ?: "سورة $surahNumber",
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onSurface
                             )
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = colors.onSurfaceVariant)
                         }
                     }
 
@@ -471,7 +540,9 @@ private fun RakahPlanCard(
                         modifier = Modifier
                             .weight(1.1f)
                             .height(46.dp)
-                            .border(1.dp, Color(0xFFBDBDBD), RoundedCornerShape(8.dp))
+                            .border(1.dp, colors.outline, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surface)
                             .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -480,13 +551,13 @@ private fun RakahPlanCard(
                             onClick = { if (ayahNumber > 1) onAyahChange(ayahNumber - 1) },
                             modifier = Modifier.size(28.dp)
                         ) {
-                            Text("-", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("-", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
                         }
 
                         var textVal by remember(ayahNumber) { mutableStateOf(ayahNumber.toString()) }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("آية ", fontSize = 11.sp, color = Color.Gray)
+                            Text("آية ", fontSize = 11.sp, color = colors.onSurfaceVariant)
                             BasicTextField(
                                 value = textVal,
                                 onValueChange = { newStr ->
@@ -503,7 +574,7 @@ private fun RakahPlanCard(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center,
-                                    color = Color(0xFF1B5E20)
+                                    color = colors.primary
                                 ),
                                 modifier = Modifier.width(36.dp)
                             )
@@ -513,7 +584,7 @@ private fun RakahPlanCard(
                             onClick = { if (ayahNumber < maxAyahs) onAyahChange(ayahNumber + 1) },
                             modifier = Modifier.size(28.dp)
                         ) {
-                            Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
                         }
                     }
                 }
@@ -528,10 +599,11 @@ private fun PlanOptionRow(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable { onClick() }
             .padding(vertical = 4.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -539,15 +611,18 @@ private fun PlanOptionRow(
         RadioButton(
             selected = selected,
             onClick = onClick,
-            colors = RadioButtonDefaults.colors(selectedColor = Color(0xFF1B5E20)),
+            colors = RadioButtonDefaults.colors(
+                selectedColor = colors.primary,
+                unselectedColor = colors.onSurfaceVariant
+            ),
             modifier = Modifier.size(24.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = title,
             fontSize = 13.sp,
-            color = if (selected) Color(0xFF1B5E20) else Color(0xFF37474F),
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            color = if (selected) colors.primary else colors.onSurface,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
         )
     }
 }
@@ -571,6 +646,7 @@ private fun SurahSelectionDialog(
         }
     }
 
+    val colors = MaterialTheme.colorScheme
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -579,9 +655,9 @@ private fun SurahSelectionDialog(
             modifier = Modifier
                 .fillMaxWidth(0.90f)
                 .height(480.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFFFCFDF9),
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(20.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f)),
             shadowElevation = 8.dp
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -596,13 +672,13 @@ private fun SurahSelectionDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "📖 اختر السورة",
+                            text = "اختر السورة",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF1B5E20)
+                            color = colors.primary
                         )
                         IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = Color.Gray)
+                            Icon(Icons.Default.Close, contentDescription = "إغلاق", tint = colors.onSurfaceVariant)
                         }
                     }
 
@@ -614,7 +690,12 @@ private fun SurahSelectionDialog(
                         placeholder = { Text("ابحث باسم السورة أو رقمها...", fontSize = 13.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colors.primary,
+                            unfocusedBorderColor = colors.outline,
+                            cursorColor = colors.primary
+                        )
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -623,15 +704,15 @@ private fun SurahSelectionDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(filteredSurahs, key = { it.number }) { surah ->
-                            Card(
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSelectSurah(surah.number) },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F8E9))
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.surfaceVariant
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -642,14 +723,14 @@ private fun SurahSelectionDialog(
                                 ) {
                                     Text(
                                         text = "${surah.number}. ${surah.name}",
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Medium,
                                         fontSize = 14.sp,
-                                        color = Color(0xFF1B5E20)
+                                        color = colors.onSurface
                                     )
                                     Text(
                                         text = "${surah.verseCount} آية (ص ${surah.startPage})",
                                         fontSize = 12.sp,
-                                        color = Color(0xFF558B2F)
+                                        color = colors.secondary
                                     )
                                 }
                             }

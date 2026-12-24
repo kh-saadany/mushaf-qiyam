@@ -1,6 +1,7 @@
 package com.mushafqiyam.ui
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -34,13 +35,6 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val BgColor = Color(0xFFF7F6F2)
-private val PrimaryEmerald = Color(0xFF0F5132)
-private val DarkSlate = Color(0xFF1E293B)
-private val GoldAccent = Color(0xFFB45309)
-private val CardBg = Color(0xFFFFFFFF)
-private val MutedText = Color(0xFF64748B)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookmarksScreen(
@@ -53,6 +47,7 @@ fun BookmarksScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val colors = MaterialTheme.colorScheme
 
     val bookmarks by BookmarkRepository.bookmarks.collectAsState()
     val surahName = MushafPageRepository.getSurahName(savedBookmark.second)
@@ -70,8 +65,8 @@ fun BookmarksScreen(
                         Text(
                             text = "المرجعيات",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = DarkSlate
+                            fontSize = 19.sp,
+                            color = colors.onBackground
                         )
                     },
                     navigationIcon = {
@@ -79,14 +74,14 @@ fun BookmarksScreen(
                             Icon(
                                 imageVector = Icons.Default.ArrowForward,
                                 contentDescription = "رجوع",
-                                tint = DarkSlate
+                                tint = colors.onBackground
                             )
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = BgColor)
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
                 )
             },
-            containerColor = BgColor
+            containerColor = colors.background
         ) { paddingValues ->
             LazyColumn(
                 modifier = modifier
@@ -98,11 +93,11 @@ fun BookmarksScreen(
                 // Section 1: Auto-Resume "موضع القراءة الأخير" Quick Card
                 item(key = "last_read_card") {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Card(
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = CardBg),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        shape = RoundedCornerShape(18.dp),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -115,15 +110,15 @@ fun BookmarksScreen(
                                 Icon(
                                     imageVector = Icons.Default.Bookmark,
                                     contentDescription = null,
-                                    tint = GoldAccent,
-                                    modifier = Modifier.size(22.dp)
+                                    tint = colors.secondary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "موضع القراءة الأخير",
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = GoldAccent
+                                    color = colors.secondary
                                 )
                             }
 
@@ -133,7 +128,7 @@ fun BookmarksScreen(
                                 text = "$surahName — الآية ${savedBookmark.third}",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = DarkSlate
+                                color = colors.onSurface
                             )
 
                             Spacer(modifier = Modifier.height(2.dp))
@@ -141,7 +136,7 @@ fun BookmarksScreen(
                             Text(
                                 text = "صفحة ${savedBookmark.first} من مصحف المدينة",
                                 fontSize = 13.sp,
-                                color = MutedText
+                                color = colors.onSurfaceVariant
                             )
 
                             Spacer(modifier = Modifier.height(14.dp))
@@ -150,22 +145,23 @@ fun BookmarksScreen(
                                 onClick = onContinueRecitation,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(44.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryEmerald)
+                                    .height(46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary
+                                )
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PlayArrow,
                                     contentDescription = null,
-                                    tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "متابعة التلاوة من هذه الآية",
                                     fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -184,13 +180,13 @@ fun BookmarksScreen(
                             text = "المرجعيات المحفوظة",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = DarkSlate
+                            color = colors.onBackground
                         )
                         if (bookmarks.isNotEmpty()) {
                             Text(
                                 text = "${bookmarks.size} مرجعية",
                                 fontSize = 13.sp,
-                                color = MutedText
+                                color = colors.onSurfaceVariant
                             )
                         }
                     }
@@ -199,13 +195,13 @@ fun BookmarksScreen(
                 // Empty State
                 if (bookmarks.isEmpty()) {
                     item(key = "empty_state") {
-                        Card(
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 16.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = CardBg),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f))
                         ) {
                             Column(
                                 modifier = Modifier
@@ -216,7 +212,7 @@ fun BookmarksScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.BookmarkBorder,
                                     contentDescription = null,
-                                    tint = Color(0xFF94A3B8),
+                                    tint = colors.onSurfaceVariant,
                                     modifier = Modifier.size(48.dp)
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -224,13 +220,13 @@ fun BookmarksScreen(
                                     text = "لا توجد مرجعيات محفوظة بعد",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = DarkSlate
+                                    color = colors.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = "اضغط مطولاً على أي آية أثناء القراءة أو استخدم زر الحفظ في شريط الأدوات لإضافتها هنا.",
                                     fontSize = 13.sp,
-                                    color = MutedText,
+                                    color = colors.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     lineHeight = 18.sp
                                 )
@@ -279,13 +275,14 @@ private fun BookmarkItemCard(
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(
+    val colors = MaterialTheme.colorScheme
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBg),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.55f))
     ) {
         Column(
             modifier = Modifier
@@ -303,7 +300,7 @@ private fun BookmarkItemCard(
                     Icon(
                         imageVector = Icons.Default.Bookmark,
                         contentDescription = null,
-                        tint = GoldAccent,
+                        tint = colors.secondary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -311,18 +308,18 @@ private fun BookmarkItemCard(
                         text = "${record.surahName} — الآية ${record.ayah}",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = DarkSlate
+                        color = colors.onSurface
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFFF1F5F9)
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceVariant
                     ) {
                         Text(
                             text = "ص ${record.page}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFF475569),
+                            color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
@@ -335,7 +332,7 @@ private fun BookmarkItemCard(
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "حذف المرجعية",
-                        tint = Color(0xFF94A3B8),
+                        tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -346,7 +343,7 @@ private fun BookmarkItemCard(
                 Text(
                     text = record.ayahText,
                     fontSize = 13.sp,
-                    color = Color(0xFF334155),
+                    color = colors.onSurface.copy(alpha = 0.85f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     lineHeight = 19.sp
@@ -363,14 +360,14 @@ private fun BookmarkItemCard(
                 Text(
                     text = formatArabicRelativeTime(record.createdAt),
                     fontSize = 11.sp,
-                    color = Color(0xFF94A3B8)
+                    color = colors.onSurfaceVariant
                 )
 
                 Text(
                     text = "اضغط للمتابعة ◀",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = PrimaryEmerald
+                    color = colors.primary
                 )
             }
         }

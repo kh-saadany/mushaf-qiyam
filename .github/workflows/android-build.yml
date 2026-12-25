@@ -156,6 +156,8 @@ jobs:
         else
           BUILD_LITE=true
         fi
+        echo "BUILD_LITE=${BUILD_LITE}" >> "$GITHUB_ENV"
+        echo "BUILD_FULL=${BUILD_FULL}" >> "$GITHUB_ENV"
 
         echo "Fetching tokens.txt..."
         curl "${HF_ARGS[@]}" -L --retry 5 -f -o app/src/main/assets/tilawa_model/tokens.txt "$TOKENS_URL"
@@ -192,6 +194,9 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         GITHUB_REPOSITORY: ${{ github.repository }}
+        APP_VERSION: ${{ env.APP_VERSION }}
+        BUILD_LITE: ${{ env.BUILD_LITE }}
+        BUILD_FULL: ${{ env.BUILD_FULL }}
       run: |
         python scripts/cleanup_releases.py
 
@@ -201,11 +206,12 @@ jobs:
         token: ${{ secrets.GITHUB_TOKEN }}
         artifacts: "release_apks/*.apk"
         tag: "v${{ env.APP_VERSION }}"
-        name: "مصحف القيام — V${{ env.APP_VERSION }} (UI Redesign & Theme System — Lite)"
+        name: "مصحف القيام — V${{ env.APP_VERSION }} (UI Redesign & Theme System — Lite & Full)"
         allowUpdates: true
-        recreate: true
+        recreate: false
+        removeArtifacts: false
         body: |
-          ### مصحف القيام — الإصدار V0.7.8.0 [lite]
+          ### مصحف القيام — الإصدار V0.7.8.0 [lite + full]
 
           إعادة تصميم شاملة للواجهة بنظام تصميم موحّد على محرك **Sherpa-ONNX (1.13.4) + Zipformer2-CTC v3.1** (مع بقاء `v0.7.7.1` محفوظاً كنقطة ارتكاز مستقرة).
 
@@ -216,8 +222,9 @@ jobs:
           4. **تحديث جميع الشاشات:** الترحيب، القراءة (أشرطة رأسية وأفقية مع زر تبديل سريع للمظهر ومؤشر صوتي أنحف)، البحث، المرجعيات، الإعدادات، نافذة التحديثات، ومنتقي السور والصفحات.
           5. **إصلاح الاختبارات الستة السابقة:** تحسين تطبيع `ءَا` داخل `QuranSearchEngine` وتحديث اختبارات `QuranSearchEngineTest` و`AppUpdateCheckerTest` (`12/12` ناجحة).
 
-          #### ملاحظة:
+          #### أي ملف تختار؟
           - **`mushaf-qiyam-v0.7.8.0-lite.apk`:** ترقية خفيفة لمن لديه التطبيق وصفحات المصحف الـ 604 ونموذج `v3.1` مثبتة مسبقاً.
+          - **`mushaf-qiyam-v0.7.8.0-full.apk`:** للتثبيت الكامل لأول مرة (يشمل الـ 604 صفحة ونموذج `v3.1` مدمجين للعمل بدون إنترنت).
 
 
 

@@ -16,7 +16,7 @@ import java.util.Locale
  * CrashHandler: Dual-Layer Crash & Native Process Exit Diagnostic Reporter.
  * Layer 1: Captures uncaught Java/Kotlin exceptions with thread, memory, and in-app logs.
  * Layer 2: Captures Native C++/JNI crashes (SIGSEGV, SIGABRT, ANR, Low Memory) via Android 11+
- *          ApplicationExitInfo API to diagnose native crashes in libsherpa-onnx-jni.so.
+ *          ApplicationExitInfo API to diagnose native crashes in libonnxruntime.so / libonnxruntime4j_jni.so.
  */
 class CrashHandler private constructor(
     private val context: Context,

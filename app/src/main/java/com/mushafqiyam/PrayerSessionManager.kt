@@ -312,7 +312,7 @@ class PrayerSessionManager {
 
             // Ayah 6: اهدنا الصراط المستقيم
             clean.contains("اهدناالصراط") || clean.contains("اهدنالصراط") ||
-                    clean.contains("اهدينصراط") || clean.contains("المستقيم") ||
+                    clean.contains("اهدنصراط") || clean.contains("اهدينصراط") || clean.contains("المستقيم") ||
                     clean.contains("لمستقيم") -> 6
 
             // Ayah 5: إياك نعبد وإياك نستعين
@@ -321,15 +321,16 @@ class PrayerSessionManager {
 
             // Ayah 4: مالك يوم الدين
             clean.contains("مالكيوم") || clean.contains("ملكيوم") ||
-                    clean.contains("يومالدين") || clean.contains("يوملدين") -> 4
+                    clean.contains("يومالدين") || clean.contains("يوملدين") || clean.contains("يومدين") -> 4
 
             // Ayah 3: الرحمن الرحيم (checked after Basmalah)
             clean.contains("الرحمنالرحيم") || clean.contains("رحمنلرحيم") ||
+                    clean.contains("رحمانرحيم") || clean.contains("ارحمانرحيم") ||
                     clean.contains("رحمنرحيم") -> 3
 
             // Ayah 2: الحمد لله رب العالمين
             clean.contains("الحمدلله") || clean.contains("الحمدلل") ||
-                    clean.contains("ربالعالمين") || clean.contains("ربلعلمين") ||
+                    clean.contains("ربالعالمين") || clean.contains("ربلعالمين") || clean.contains("ربلعلمين") ||
                     clean.contains("ربالعلمين") -> 2
 
             else -> null

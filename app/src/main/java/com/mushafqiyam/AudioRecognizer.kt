@@ -7,14 +7,10 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
-import com.k2fsa.sherpa.onnx.EndpointConfig
-import com.k2fsa.sherpa.onnx.EndpointRule
-import com.k2fsa.sherpa.onnx.FeatureConfig
-import com.k2fsa.sherpa.onnx.OnlineModelConfig
-import com.k2fsa.sherpa.onnx.OnlineRecognizer
-import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OnlineStream
-import com.k2fsa.sherpa.onnx.OnlineZipformer2CtcModelConfig
+import com.mushafqiyam.asr.SpeechStateSummary
+import com.mushafqiyam.asr.StreamingAsrEngine
+import com.mushafqiyam.asr.TilawaV3Engine
+import com.mushafqiyam.asr.TilawaV3PhonemeProjector
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -23,18 +19,28 @@ import kotlin.math.sqrt
 
 /**
  * AudioRecognizer: Real-time Streaming Automatic Speech Recognition for the Holy Quran.
- * Powered by Zipformer2 Phoneme CTC architecture via Native Sherpa-ONNX engine.
- * Features C++ streaming feature extraction (Kaldi Fbank), Zero-Allocation CTC decoding,
- * and Phoneme-to-Canonical Projection for flawless Quranic line and verse tracking.
+ * Coordinates microphone capture (VOICE_RECOGNITION with MIC fallback), bounded producer/consumer
+ * queueing, thermal silence gating, diagnostics (AudioDiag / MemoryDiag), and a pluggable
+ * [StreamingAsrEngine] (default: [TilawaV3Engine] via ONNX Runtime).
  */
-class AudioRecognizer(context: Context) {
+class AudioRecognizer(
+    context: Context,
+    private val engine: StreamingAsrEngine = TilawaV3Engine()
+) {
 
     private val appContext: Context = context.applicationContext
 
     companion object {
         private const val TAG = "AudioRecognizer"
         private const val SAMPLE_RATE = 16000
-        private const val CHUNK_SAMPLES = 640 // 40ms audio chunk for ultra-low latency
+        private const val CHUNK_SAMPLES = 640 // 40ms audio chunk
+        private const val MAX_QUEUED_CHUNKS = 100 // ~4 seconds bounded ring buffer
+        private const val MIN_MODEL_BYTES = 10L * 1024L * 1024L
+        private val MODEL_CANDIDATES = listOf(
+            "tilawa-v3-lite-c16-l256-int8-1.onnx",
+            "tilawa-v3-full-c16-l256-int8-1.onnx",
+            "tilawa-v3.int8.onnx"
+        )
     }
 
     private var audioRecord: AudioRecord? = null
@@ -43,26 +49,26 @@ class AudioRecognizer(context: Context) {
     private var inferenceThread: Thread? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    @Volatile
-    private var recognizer: OnlineRecognizer? = null
-
     val isEngineInitialized: Boolean
-        get() = recognizer != null
+        get() = engine.isInitialized
+
+    val activeEngineInfo: String
+        get() = "${engine.engineName} [${engine.modelTierInfo}]"
 
     @Volatile
     var pendingStartListening: Boolean = false
 
-    @Volatile
-    private var currentStream: OnlineStream? = null
+    private val queueLock = Object()
+    private val pcmQueue = ArrayDeque<FloatArray>(MAX_QUEUED_CHUNKS)
 
-    private val streamLock = Any()
     @Volatile
     private var lastSpeechTimestampMs = System.currentTimeMillis()
     private var lastAudioLevelPostMs = 0L
+
     @Volatile
     private var lastEmittedProjected: String = ""
 
-    // Lightweight zero-allocation audio diagnostics counters
+    // Lightweight audio diagnostics counters
     @Volatile
     private var diagPeakRms: Float = 0f
     @Volatile
@@ -70,7 +76,13 @@ class AudioRecognizer(context: Context) {
     @Volatile
     private var diagRmsChunks: Int = 0
     @Volatile
-    private var diagDecodeCalls: Int = 0
+    private var diagStepCount: Int = 0
+    @Volatile
+    private var diagStepElapsedMsSum: Long = 0L
+    @Volatile
+    private var diagSpeechStateSum: SpeechStateSummary = SpeechStateSummary.EMPTY
+    @Volatile
+    private var diagDroppedChunks: Int = 0
 
     // Callbacks for UI updates
     var onAudioLevel: ((Float) -> Unit)? = null
@@ -112,17 +124,18 @@ class AudioRecognizer(context: Context) {
                 null
             }
         } catch (t: Throwable) {
-            AppLogger.w(TAG, "Could not resolve asset $fileName: ${t.localizedMessage}")
+            AppLogger.w(TAG, "Could not resolve asset $modelDirInAssets/$fileName: ${t.localizedMessage}")
             null
         }
     }
 
     /**
-     * Initializes the native Sherpa-ONNX Zipformer2-CTC Quran Phoneme engine.
+     * Initializes the configured [StreamingAsrEngine] (default: Tilawa v3 via ONNX Runtime).
+     * Separates model storage under `filesDir/tilawa_v3_model` to avoid colliding with legacy Sherpa v3.1 models.
      */
-    fun initEngine(modelDirInAssets: String = "tilawa_model"): Boolean {
-        if (recognizer != null) {
-            AppLogger.i(TAG, "Sherpa-ONNX recognizer already initialized (idempotent)")
+    fun initEngine(modelDirInAssets: String = "tilawa_v3_model"): Boolean {
+        if (engine.isInitialized) {
+            AppLogger.i(TAG, "${engine.engineName} already initialized (idempotent)")
             if (pendingStartListening) {
                 pendingStartListening = false
                 startListening()
@@ -130,85 +143,36 @@ class AudioRecognizer(context: Context) {
             return true
         }
         return try {
-            AppLogger.i(TAG, "Initializing Sherpa-ONNX Zipformer2-CTC Phoneme engine (Dir: $modelDirInAssets)...")
+            AppLogger.i(TAG, "Initializing ${engine.engineName} (Dir: $modelDirInAssets)...")
 
-            // Clean legacy Transducer and Whisper model files to reclaim device storage
-            try {
-                val legacyFiles = listOf(
-                    "encoder.onnx", "encoder.int8.onnx",
-                    "decoder.int8.onnx", "joiner.int8.onnx"
-                )
-                legacyFiles.forEach { fname ->
-                    val f = File(appContext.filesDir, "$modelDirInAssets/$fname")
-                    if (f.exists()) {
-                        f.delete()
-                        AppLogger.i(TAG, "Reclaimed space: removed obsolete $fname")
-                    }
+            var modelPath: String? = null
+            for (candidate in MODEL_CANDIDATES) {
+                val resolved = resolveFilePath(modelDirInAssets, candidate)
+                if (resolved != null) {
+                    modelPath = resolved
+                    break
                 }
-                val whisperDir = File(appContext.filesDir, "tilawa_whisper")
-                if (whisperDir.exists()) whisperDir.deleteRecursively()
-            } catch (_: Throwable) {}
-
-            val modelPath = resolveFilePath(modelDirInAssets, "model.int8.onnx")
-                ?: resolveFilePath(modelDirInAssets, "zipformer_p_arabic_v3.int8.onnx")
-                ?: resolveFilePath(modelDirInAssets, "model.onnx")
-                ?: resolveFilePath(modelDirInAssets, "encoder.onnx")
-
-            val tokensPath = resolveFilePath(modelDirInAssets, "tokens.txt")
+            }
 
             val modelFile = if (modelPath != null) File(modelPath) else null
-            val tokensFile = if (tokensPath != null) File(tokensPath) else null
+            if (modelPath != null && modelFile != null && modelFile.exists()) {
+                AppLogger.i(TAG, "Model candidate: ${modelFile.name} (${modelFile.length()} bytes)")
 
-            if (modelPath != null && tokensPath != null &&
-                modelFile != null && modelFile.exists() &&
-                tokensFile != null && tokensFile.exists()) {
-
-                AppLogger.i(TAG, "Model candidate: ${modelFile.name} (${modelFile.length()} bytes), Tokens: ${tokensFile.name} (${tokensFile.length()} bytes)")
-
-                if (modelFile.length() < 10 * 1024 * 1024) {
-                    AppLogger.e(TAG, "ABORTING: Model file is suspiciously small (< 10MB, actual: ${modelFile.length()} bytes). Corrupt or incomplete!")
+                if (modelFile.length() < MIN_MODEL_BYTES) {
+                    AppLogger.e(TAG, "ABORTING: Model file is suspiciously small (< 10MB, actual: ${modelFile.length()} bytes).")
                     mainHandler.post { onError?.invoke("ملف نموذج التلاوة غير مكتمل (${modelFile.length() / 1024} KB)") }
                     return false
                 }
 
-                val featConfig = FeatureConfig(
-                    sampleRate = SAMPLE_RATE,
-                    featureDim = 80,
-                    dither = 0.0f
-                )
-
-                val zipformer2CtcConfig = OnlineZipformer2CtcModelConfig(
-                    model = modelPath
-                )
-
-                val modelConfig = OnlineModelConfig().apply {
-                    this.zipformer2Ctc = zipformer2CtcConfig
-                    this.tokens = tokensPath
-                    this.numThreads = 2
-                    this.provider = "cpu"
-                    this.modelType = "zipformer2_ctc"
-                    this.debug = false
+                val ok = engine.initialize(modelPath)
+                if (!ok) {
+                    AppLogger.e(TAG, "${engine.engineName} failed to initialize with $modelPath")
+                    mainHandler.post { onError?.invoke("تنبيه المحرك: تعذر تهيئة نموذج Tilawa v3") }
+                    return false
                 }
 
-                val endpointConfig = EndpointConfig(
-                    rule1 = EndpointRule(mustContainNonSilence = false, minTrailingSilence = 2.4f, minUtteranceLength = 0.0f),
-                    rule2 = EndpointRule(mustContainNonSilence = true, minTrailingSilence = 1.2f, minUtteranceLength = 0.0f),
-                    rule3 = EndpointRule(mustContainNonSilence = true, minTrailingSilence = 0.45f, minUtteranceLength = 25.0f)
-                )
-
-                val recognizerConfig = OnlineRecognizerConfig().apply {
-                    this.featConfig = featConfig
-                    this.modelConfig = modelConfig
-                    this.decodingMethod = "greedy_search"
-                    this.maxActivePaths = 4
-                    this.enableEndpoint = true
-                    this.endpointConfig = endpointConfig
-                }
-
-                // Pass null as AssetManager to indicate direct filesystem paths
-                recognizer = OnlineRecognizer(null, recognizerConfig)
-
-                AppLogger.i(TAG, "Sherpa-ONNX Zipformer2-CTC Quran engine initialized successfully (Model: $modelPath)")
+                cleanupLegacyModels()
+                AppLogger.i(TAG, "Engine initialized successfully: $activeEngineInfo")
                 logMemoryUsage("Post-Init")
                 if (pendingStartListening) {
                     pendingStartListening = false
@@ -216,19 +180,32 @@ class AudioRecognizer(context: Context) {
                 }
                 true
             } else {
-                AppLogger.w(TAG, "Zipformer2-CTC Quran model files missing: model=$modelPath, tokens=$tokensPath")
-                mainHandler.post { onError?.invoke("ملفات نموذج التلاوة الفونيمي غير متوفرة") }
+                AppLogger.w(TAG, "Tilawa v3 model file missing under $modelDirInAssets")
+                mainHandler.post { onError?.invoke("ملف نموذج التلاوة (Tilawa v3) غير متوفر") }
                 false
             }
         } catch (e: UnsatisfiedLinkError) {
-            AppLogger.e(TAG, "Native Sherpa-ONNX Library link error", e)
-            mainHandler.post { onError?.invoke("تنبيه المحرك: تعذر ربط مكتبة Sherpa-ONNX (${e.localizedMessage})") }
+            AppLogger.e(TAG, "Native ONNX Runtime link error", e)
+            mainHandler.post { onError?.invoke("تنبيه المحرك: تعذر ربط مكتبة ONNX Runtime (${e.localizedMessage})") }
             false
         } catch (t: Throwable) {
-            AppLogger.e(TAG, "Sherpa-ONNX Zipformer2-CTC init error", t)
+            AppLogger.e(TAG, "ASR engine init error", t)
             mainHandler.post { onError?.invoke("تنبيه المحرك: ${t.localizedMessage}") }
             false
         }
+    }
+
+    private fun cleanupLegacyModels() {
+        try {
+            val legacyDirs = listOf("tilawa_model", "tilawa_whisper")
+            for (dirName in legacyDirs) {
+                val dir = File(appContext.filesDir, dirName)
+                if (dir.exists()) {
+                    dir.deleteRecursively()
+                    AppLogger.i(TAG, "Reclaimed space: removed legacy model dir $dirName")
+                }
+            }
+        } catch (_: Throwable) {}
     }
 
     /**
@@ -248,88 +225,44 @@ class AudioRecognizer(context: Context) {
     }
 
     /**
-     * Deterministic, zero-allocation projection mapping tajweed/phoneme units to canonical base words.
-     * Maps:
-     * - 'ں' (noon mokhfah) -> 'ن'
-     * - '۾' (meem mokhfah/iqlab) -> 'م'
-     * - 'ۦ' (yaa madd) -> 'ي'
-     * - 'ۥ' (waw madd) -> 'و'
-     * - 'ٲ' (hamza mosahala) -> 'ء'
-     * Strips harakat, special markers, and collapses prolonged madd letters for rock-solid sequence tracking.
+     * Projects `tilawa-atomic-v3` token strings into canonical base Arabic words.
      */
-    fun projectPhonemesToCanonical(rawPhonemes: String): String {
-        if (rawPhonemes.isBlank()) return ""
-        val sb = java.lang.StringBuilder(rawPhonemes.length)
-        var lastChar = ' '
+    fun projectPhonemesToCanonical(rawPhonemes: String): String =
+        TilawaV3PhonemeProjector.project(rawPhonemes)
 
-        // Normalize common divine name phoneme clusters first
-        val preprocessed = rawPhonemes
-            .replace("لللاه", "لله")
-            .replace("لِللَااهِ", "لله")
-            .replace("للَااه", "لله")
-            .replace("للَاه", "لله")
-
-        for (i in 0 until preprocessed.length) {
-            val ch = preprocessed[i]
-            val mapped = when (ch) {
-                'ں' -> 'ن'
-                '۾' -> 'م'
-                'ۦ' -> 'ي'
-                'ۥ' -> 'و'
-                'ٲ', 'ٱ', 'آ', 'أ', 'إ', 'ء' -> 'ا'
-                'ة' -> 'ه'
-                'ى' -> 'ي'
-                // Strip harakat and tajweed auxiliary annotations
-                'َ', 'ُ', 'ِ', '۪', 'ؙ', 'ڇ', 'ۜ', 'ـ', 'ْ', 'ّ', 'ً', 'ٌ', 'ٍ', 'ٓ' -> continue
-                '\u2581' -> ' ' // SentencePiece/BPE space token if present
-                else -> ch
+    private fun enqueuePcmChunk(samples: FloatArray, readSamples: Int) {
+        val copy = samples.copyOf(readSamples)
+        synchronized(queueLock) {
+            if (pcmQueue.size >= MAX_QUEUED_CHUNKS) {
+                pcmQueue.removeFirst()
+                diagDroppedChunks++
             }
-
-            if (mapped == ' ') {
-                if (lastChar != ' ') {
-                    sb.append(' ')
-                    lastChar = ' '
-                }
-            } else {
-                // Collapse duplicate consonants from gemination (shaddah) and prolonged madds
-                // but preserve double lam in "لله / الله"
-                if (mapped == lastChar) {
-                    val isDoubleLamAllah = (mapped == 'ل' && (sb.length >= 2 && sb[sb.length - 2] == 'ا' || (i + 1 < preprocessed.length && preprocessed[i + 1] == 'ه')))
-                    if (!isDoubleLamAllah) {
-                        continue
-                    }
-                }
-                sb.append(mapped)
-                lastChar = mapped
-            }
+            pcmQueue.addLast(copy)
+            queueLock.notifyAll()
         }
+    }
 
-        var result = sb.toString().trim()
-        if (result.contains('ن')) {
-            // Tajweed acoustic normalization: Iqlab (ن before ب -> مب)
-            result = result.replace("نب", "مب").replace("نپ", "مب")
-            // Cross-word Idgham across word boundaries
-            result = result
-                .replace("ن ر", "ر")
-                .replace("ن ل", "ل")
-                .replace("ن م", "م")
-                .replace("ن ي", "ي")
-                .replace("ن و", "و")
+    private fun clearPcmQueue() {
+        synchronized(queueLock) {
+            pcmQueue.clear()
         }
+    }
 
-        // Strip spurious initial acoustic noise prefix before "الحمد" (e.g. "فلحمد" -> "الحمد")
-        if (result.startsWith("فلحمد") || result.startsWith("ولحمد")) {
-            result = result.substring(1)
-        }
-        return result
+    private fun resetDiagnostics() {
+        diagPeakRms = 0f
+        diagRmsSum = 0.0
+        diagRmsChunks = 0
+        diagStepCount = 0
+        diagStepElapsedMsSum = 0L
+        diagSpeechStateSum = SpeechStateSummary.EMPTY
+        diagDroppedChunks = 0
     }
 
     @SuppressLint("MissingPermission")
     fun startListening(): Boolean {
         if (isRecording.get()) return true
-        val rec = recognizer
-        if (rec == null) {
-            AppLogger.i(TAG, "Sherpa-ONNX recognizer not initialized yet; queueing pendingStartListening = true")
+        if (!engine.isInitialized) {
+            AppLogger.i(TAG, "${engine.engineName} not initialized yet; queueing pendingStartListening = true")
             pendingStartListening = true
             return false
         }
@@ -372,71 +305,51 @@ class AudioRecognizer(context: Context) {
                 return false
             }
 
-            // Reset audio diagnostics counters
-            diagPeakRms = 0f
-            diagRmsSum = 0.0
-            diagRmsChunks = 0
-            diagDecodeCalls = 0
-
-            // Create initial streaming recognizer stream under streamLock
+            resetDiagnostics()
+            clearPcmQueue()
+            engine.resetAll()
+            lastEmittedProjected = ""
             lastSpeechTimestampMs = System.currentTimeMillis()
-            synchronized(streamLock) {
-                try {
-                    currentStream?.release()
-                } catch (_: Throwable) {}
-                currentStream = rec.createStream()
-            }
+
             audioRecord?.startRecording()
             isRecording.set(true)
             logMemoryUsage("Start-Listening")
-            AppLogger.i(TAG, "Sherpa-ONNX streaming listening started (16kHz Mono, source=$activeSourceName)")
+            AppLogger.i(TAG, "$activeEngineInfo streaming listening started (16kHz Mono, source=$activeSourceName)")
 
             // 1. Dedicated Inference Consumer Worker Thread
-            inferenceThread = thread(start = true, name = "ZipformerInferenceThread") {
-                AppLogger.i(TAG, "Zipformer2-CTC Inference Consumer thread started")
-                lastEmittedProjected = ""
-                var inferenceCounter = 0
+            inferenceThread = thread(start = true, name = "TilawaInferenceThread") {
+                AppLogger.i(TAG, "Tilawa v3 Inference Consumer thread started")
+                var lastDiagLogMs = System.currentTimeMillis()
+                var lastRawLen = 0
 
                 while (isRecording.get()) {
                     try {
                         val now = System.currentTimeMillis()
-                        // Thermal gate: cool down CPU during complete silence (bowing/prostrating)
-                        // Threshold raised to 2500ms to match the silence gate (3500ms) and avoid
-                        // the inference thread sleeping while the capture thread is still feeding audio.
-                        if (now - lastSpeechTimestampMs > 2500L) {
+                        if (now - lastSpeechTimestampMs > 2500L && synchronized(queueLock) { pcmQueue.isEmpty() }) {
                             Thread.sleep(80)
                             continue
                         }
 
-                        var isEndpoint = false
-                        var rawText = ""
-
-                        synchronized(streamLock) {
-                            val stream = currentStream
-                            val currentRec = recognizer
-                            if (stream != null && currentRec != null) {
-                                try {
-                                    while (currentRec.isReady(stream)) {
-                                        currentRec.decode(stream)
-                                        diagDecodeCalls++
-                                    }
-                                    isEndpoint = currentRec.isEndpoint(stream)
-                                    rawText = currentRec.getResult(stream).text.trim()
-                                    if (isEndpoint) {
-                                        currentRec.reset(stream)
-                                    }
-                                } catch (e: Throwable) {
-                                    AppLogger.e(TAG, "Error during Sherpa-ONNX decode/getResult: ${e.message}", e)
-                                }
+                        val chunk: FloatArray? = synchronized(queueLock) {
+                            if (pcmQueue.isEmpty()) {
+                                try { queueLock.wait(60L) } catch (_: InterruptedException) {}
                             }
+                            if (pcmQueue.isNotEmpty()) pcmQueue.removeFirst() else null
                         }
 
-                        if (rawText.isNotBlank()) {
-                            try {
-                                val projected = projectPhonemesToCanonical(rawText)
+                        if (chunk != null) {
+                            val result = engine.acceptAudio(chunk, chunk.size)
+                            if (result != null) {
+                                diagStepCount += result.stepsExecuted
+                                diagStepElapsedMsSum += result.stepElapsedMs
+                                diagSpeechStateSum += result.speechState
+
+                                val projected = result.cumulativeCanonicalText
+                                lastRawLen = projected.length
+
                                 if (projected.isNotBlank() && projected != lastEmittedProjected) {
                                     lastEmittedProjected = projected
-                                    AppLogger.i(TAG, "Raw Phonemes: '$rawText' -> Projected Canonical: '$projected'")
+                                    AppLogger.i(TAG, "Tilawa v3 delta='${result.deltaRawTokens}' -> Canonical='$projected'")
                                     mainHandler.post {
                                         try {
                                             onPartialResult?.invoke(projected)
@@ -446,42 +359,39 @@ class AudioRecognizer(context: Context) {
                                         }
                                     }
                                 }
-                            } catch (t: Throwable) {
-                                AppLogger.e(TAG, "Error projecting phonemes: ${t.message}", t)
+
+                                if (result.didEndpointReset) {
+                                    lastEmittedProjected = ""
+                                }
                             }
                         }
 
-                        if (isEndpoint) {
-                            lastEmittedProjected = ""
-                        }
-
-                        inferenceCounter++
-                        if (inferenceCounter % 50 == 0) {
+                        val afterMs = System.currentTimeMillis()
+                        if (afterMs - lastDiagLogMs >= 4000L) {
+                            lastDiagLogMs = afterMs
                             logMemoryUsage("Continuous-Inference")
                             val chunks = diagRmsChunks
                             val avgRms = if (chunks > 0) (diagRmsSum / chunks).toFloat() else 0f
                             val peakRms = diagPeakRms
-                            val decCalls = diagDecodeCalls
-                            diagPeakRms = 0f
-                            diagRmsSum = 0.0
-                            diagRmsChunks = 0
-                            diagDecodeCalls = 0
+                            val steps = diagStepCount
+                            val avgStepMs = if (steps > 0) diagStepElapsedMsSum.toFloat() / steps else 0f
+                            val ss = diagSpeechStateSum
+                            val dropped = diagDroppedChunks
+                            resetDiagnostics()
                             AppLogger.i(
                                 TAG,
-                                "AudioDiag: avgRms=${"%.4f".format(avgRms)} peakRms=${"%.4f".format(peakRms)} chunks=$chunks decodes=$decCalls rawLen=${rawText.length}"
+                                "AudioDiag: avgRms=${"%.4f".format(avgRms)} peakRms=${"%.4f".format(peakRms)} chunks=$chunks steps=$steps avgStepMs=${"%.1f".format(avgStepMs)} speech=${ss.speechFrames} sil=${ss.silenceFrames} nonSpeech=${ss.nonSpeechFrames} dropped=$dropped rawLen=$lastRawLen"
                             )
                         }
-
-                        Thread.sleep(25)
                     } catch (t: Throwable) {
-                        AppLogger.e(TAG, "Error in Zipformer2 inference loop", t)
+                        AppLogger.e(TAG, "Error in Tilawa v3 inference loop", t)
                     }
                 }
-                AppLogger.i(TAG, "Zipformer2-CTC Inference Consumer thread stopped")
+                AppLogger.i(TAG, "Tilawa v3 Inference Consumer thread stopped")
             }
 
-            // 2. Dedicated Audio Capture Producer Thread (Never blocks on inference!)
-            captureThread = thread(start = true, name = "ZipformerAudioCaptureThread") {
+            // 2. Dedicated Audio Capture Producer Thread (never blocks on inference)
+            captureThread = thread(start = true, name = "TilawaAudioCaptureThread") {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
                 val readChunk = ShortArray(CHUNK_SAMPLES)
                 val floatSamples = FloatArray(CHUNK_SAMPLES)
@@ -520,37 +430,14 @@ class AudioRecognizer(context: Context) {
                             }
 
                             val silenceDurationMs = now - lastSpeechTimestampMs
-                            // Silence gate raised from 2000ms to 3500ms to accommodate natural
-                            // Quranic pauses between ayahs (Basmala, breath, tajweed stops).
                             if (silenceDurationMs <= 3500L) {
-                                // Active speech or post-speech trailing silence (< 3.5s): feed C++ kaldi fbank
-                                val samplesToFeed = if (readSamples == floatSamples.size) floatSamples else floatSamples.copyOf(readSamples)
-                                synchronized(streamLock) {
-                                    try {
-                                        currentStream?.acceptWaveform(samplesToFeed, SAMPLE_RATE)
-                                    } catch (t: Throwable) {
-                                        AppLogger.e(TAG, "Error in acceptWaveform: ${t.message}", t)
-                                    }
-                                }
-                            } else {
-                                // Prolonged silence (> 3.5s): STOP feeding acceptWaveform to prevent unbounded C++ Fbank accumulation!
-                                // Reset the native stream ONCE to start fresh on next speech onset.
-                                if (!streamClearedForSilence) {
-                                    synchronized(streamLock) {
-                                        try {
-                                            val s = currentStream
-                                            val r = recognizer
-                                            if (s != null && r != null) {
-                                                r.reset(s)
-                                            }
-                                        } catch (t: Throwable) {
-                                            AppLogger.w(TAG, "Error resetting stream in silence gate: ${t.message}")
-                                        }
-                                    }
-                                    lastEmittedProjected = ""
-                                    streamClearedForSilence = true
-                                    AppLogger.i(TAG, "Thermal/Silence gate: prolonged silence (>3.5s), stopped feeding Fbank & reset stream")
-                                }
+                                enqueuePcmChunk(floatSamples, readSamples)
+                            } else if (!streamClearedForSilence) {
+                                clearPcmQueue()
+                                engine.resetAll()
+                                lastEmittedProjected = ""
+                                streamClearedForSilence = true
+                                AppLogger.i(TAG, "Thermal/Silence gate: prolonged silence (>3.5s), cleared queue & reset engine state")
                             }
                         }
                     } catch (t: Throwable) {
@@ -568,25 +455,20 @@ class AudioRecognizer(context: Context) {
     }
 
     fun resetStream() {
-        synchronized(streamLock) {
-            val rec = recognizer
-            val stream = currentStream
-            if (rec != null && stream != null) {
-                try {
-                    rec.reset(stream)
-                    lastEmittedProjected = ""
-                    AppLogger.i(TAG, "Audio stream explicitly reset")
-                } catch (t: Throwable) {
-                    AppLogger.w(TAG, "Error resetting audio stream: ${t.message}")
-                }
-            }
-        }
+        clearPcmQueue()
+        engine.resetAll()
+        lastEmittedProjected = ""
+        AppLogger.i(TAG, "Audio stream explicitly reset")
     }
 
     fun stopListening() {
         pendingStartListening = false
         if (!isRecording.get()) return
         isRecording.set(false)
+
+        synchronized(queueLock) {
+            queueLock.notifyAll()
+        }
 
         try { captureThread?.join(500) } catch (_: Throwable) {}
         try { inferenceThread?.join(500) } catch (_: Throwable) {}
@@ -601,13 +483,7 @@ class AudioRecognizer(context: Context) {
         audioRecord = null
         captureThread = null
         inferenceThread = null
-
-        synchronized(streamLock) {
-            try {
-                currentStream?.release()
-            } catch (_: Throwable) {}
-            currentStream = null
-        }
+        clearPcmQueue()
 
         logMemoryUsage("Stop-Listening")
         AppLogger.i(TAG, "Audio recording and inference worker stopped")
@@ -615,13 +491,10 @@ class AudioRecognizer(context: Context) {
 
     fun release() {
         stopListening()
-        synchronized(streamLock) {
-            try {
-                recognizer?.release()
-            } catch (t: Throwable) {
-                AppLogger.w(TAG, "Error releasing Sherpa-ONNX recognizer: ${t.localizedMessage}")
-            }
-            recognizer = null
+        try {
+            engine.release()
+        } catch (t: Throwable) {
+            AppLogger.w(TAG, "Error releasing ${engine.engineName}: ${t.localizedMessage}")
         }
         AppLogger.i(TAG, "AudioRecognizer fully released")
     }

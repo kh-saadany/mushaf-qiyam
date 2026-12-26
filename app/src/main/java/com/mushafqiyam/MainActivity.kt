@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MushafQiyam"
-        const val APP_VERSION = "0.7.8.0"
+        const val APP_VERSION = "0.8.0.0"
 
         @Volatile
         private var sharedAudioRecognizer: AudioRecognizer? = null
@@ -346,9 +346,9 @@ fun MainAppScreen(
                     QuranVocabularyFilter.initializeFullMushaf(MushafPageRepository.getAllVerses())
                 }
                 if (!(audioRecognizer?.isEngineInitialized == true)) {
-                    withContext(Dispatchers.Main) { initStepText = "⏳ جاري تهيئة محرك Zipformer2 الفونيمي..." }
-                    engineStatus = "⏳ جاري تهيئة محرك Zipformer2 الفونيمي..."
-                    audioRecognizer?.initEngine("tilawa_model")
+                    withContext(Dispatchers.Main) { initStepText = "⏳ جاري تهيئة محرك Tilawa v3 الفونيمي..." }
+                    engineStatus = "⏳ جاري تهيئة محرك Tilawa v3 الفونيمي..."
+                    audioRecognizer?.initEngine("tilawa_v3_model")
                 }
                 val asrOk = audioRecognizer?.isEngineInitialized == true
                 val pageCount = MushafPageRepository.getAvailableLocalPageCount(context)
@@ -523,6 +523,7 @@ fun MainAppScreen(
                 cleanStream.length < 4 ||
                 rawText.contains("بسم") ||
                 rawText.contains("رحمن") ||
+                rawText.contains("رحمان") ||
                 rawText.contains("رحيم") ||
                 rawText.contains("اعوذ") ||
                 rawText.contains("أعوذ") ||

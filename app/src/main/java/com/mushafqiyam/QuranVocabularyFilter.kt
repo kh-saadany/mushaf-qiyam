@@ -551,7 +551,7 @@ object QuranVocabularyFilter {
         }
         val rawWords = cleanRaw.split(" ").filter { it.isNotBlank() }
 
-        // Detect if stream was reset by Sherpa-ONNX endpoint
+        // Detect if stream was reset by ASR engine endpoint
         if (canonicalStream.length < lastSeenStreamLength - 3) {
             utteranceAnchorVerseIndex = confirmedVerseIndex
             discoveryRollingChars.setLength(0)
@@ -685,6 +685,7 @@ object QuranVocabularyFilter {
                     (canonicalStream.contains("رب") || canonicalStream.contains("عالمين") || canonicalStream.contains("رحمن"))) ||
                 canonicalStream.contains("اياكنعبد") ||
                 canonicalStream.contains("اهدنالصراط") ||
+                canonicalStream.contains("اهدنصراط") ||
                 canonicalStream.contains("اهدينصراط") ||
                 canonicalStream.contains("صراطلذين"))
             if (isFatihahJump) {

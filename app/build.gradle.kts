@@ -11,8 +11,8 @@ android {
         applicationId = "com.mushafqiyam.zipformer"
         minSdk = 24
         targetSdk = 35
-        versionCode = 99
-        versionName = "0.7.8.0"
+        versionCode = 100
+        versionName = "0.8.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -53,17 +53,15 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            pickFirsts += "**/libonnxruntime.so"
         }
         jniLibs {
-            pickFirsts += "**/libonnxruntime.so"
             useLegacyPackaging = false
         }
     }
 }
 
 dependencies {
-    implementation(files("libs/sherpa-onnx-1.13.4.aar"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")

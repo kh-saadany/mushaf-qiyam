@@ -97,12 +97,15 @@ class TilawaV3Engine : StreamingAsrEngine {
 
             return try {
                 val ortEnv = OrtEnvironment.getEnvironment()
+                env = ortEnv
                 val opts = OrtSession.SessionOptions().apply {
                     setIntraOpNumThreads(INTRA_OP_THREADS)
                     setInterOpNumThreads(INTER_OP_THREADS)
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 }
+                sessionOptions = opts
                 val ortSession = ortEnv.createSession(modelPath, opts)
+                session = ortSession
 
                 val inputInfo = ortSession.inputInfo
                 val outputInfo = ortSession.outputInfo
@@ -167,9 +170,6 @@ class TilawaV3Engine : StreamingAsrEngine {
                     .order(ByteOrder.nativeOrder())
                     .asFloatBuffer()
 
-                env = ortEnv
-                sessionOptions = opts
-                session = ortSession
                 stateSpecs = discoveredSpecs
                 requestedOutputs = outNames
                 frameQueue.clear()

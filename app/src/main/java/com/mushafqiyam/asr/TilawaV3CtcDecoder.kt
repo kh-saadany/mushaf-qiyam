@@ -1,10 +1,13 @@
 package com.mushafqiyam.asr
 
+import kotlin.math.exp
+
 /**
  * Stateful greedy CTC + `speech_state` decoder for `Tilawa v3`.
- * Preserves cross-window CTC deduplication (`prev` / `carried` from `v2.5.1/listener.ts`),
- * suppresses `non_speech` noise hallucinations, maintains a bounded rolling utterance buffer,
- * and triggers soft utterance resets on sustained silence without discarding encoder cache.
+ * Preserves cross-window CTC deduplication (`prev` from `v2.5.1/listener.ts`),
+ * suppresses `non_speech` noise hallucinations using calibrated softmax probability (>= 0.65
+ * from `v2.5.1/engine/gating.ts`), maintains a bounded rolling utterance buffer,
+ * and triggers soft utterance resets on sustained blank chunks without discarding encoder cache.
  */
 class TilawaV3CtcDecoder(
     private val endpointSilenceChunks: Int = ENDPOINT_SILENCE_CHUNKS,
@@ -18,6 +21,7 @@ class TilawaV3CtcDecoder(
         const val SPEECH_STATE_CLASSES = 3
         const val ENDPOINT_SILENCE_CHUNKS = 4 // ~1.28 s (4 * 320 ms)
         const val MAX_RAW_UTTERANCE_CHARS = 240
+        const val NON_SPEECH_SUPPRESS_ABOVE = 0.65f
         private const val TRIM_KEEP_CHARS = 160
     }
 
@@ -34,6 +38,7 @@ class TilawaV3CtcDecoder(
 
     fun processStep(logProbs: FloatArray, speechStateLogits: FloatArray): StepDecodeOutput {
         val summary = summarizeSpeechState(speechStateLogits)
+        val suppressNonSpeech = meanNonSpeechProb(speechStateLogits) >= NON_SPEECH_SUPPRESS_ABOVE
 
         val deltaBuilder = StringBuilder(OUTPUT_FRAMES)
         var localPrev = prevTokenId
@@ -66,10 +71,7 @@ class TilawaV3CtcDecoder(
         var didEndpointReset = false
 
         when {
-            summary.isNonSpeechDominant -> {
-                consecutiveSilentChunks++
-            }
-            summary.isSilenceDominant && delta.isEmpty() -> {
+            suppressNonSpeech -> {
                 consecutiveSilentChunks++
             }
             delta.isNotEmpty() -> {
@@ -77,8 +79,9 @@ class TilawaV3CtcDecoder(
                 consecutiveSilentChunks = 0
             }
             else -> {
-                // Speech frames with blanks only: keep utterance alive
-                consecutiveSilentChunks = 0
+                // In Tilawa v3, speech_state biases toward 'speech' on pure silence;
+                // rely on blank CTC chunks (delta.isEmpty()) for soft utterance endpointing.
+                consecutiveSilentChunks++
             }
         }
 
@@ -95,10 +98,28 @@ class TilawaV3CtcDecoder(
 
         return StepDecodeOutput(
             cumulativeCanonicalText = cumulativeCanonical,
-            deltaRawTokens = if (summary.isNonSpeechDominant) "" else delta,
+            deltaRawTokens = if (suppressNonSpeech) "" else delta,
             speechState = summary,
             didEndpointReset = didEndpointReset
         )
+    }
+
+    private fun meanNonSpeechProb(logits: FloatArray): Float {
+        val frames = minOf(AUX_FRAMES, logits.size / SPEECH_STATE_CLASSES)
+        if (frames <= 0) return 0f
+        var sum = 0.0
+        for (t in 0 until frames) {
+            val base = t * SPEECH_STATE_CLASSES
+            val l0 = logits[base].toDouble()
+            val l1 = logits[base + 1].toDouble()
+            val l2 = logits[base + 2].toDouble()
+            val m = maxOf(l0, l1, l2)
+            val e0 = exp(l0 - m)
+            val e1 = exp(l1 - m)
+            val e2 = exp(l2 - m)
+            sum += e2 / (e0 + e1 + e2)
+        }
+        return (sum / frames).toFloat()
     }
 
     private fun summarizeSpeechState(logits: FloatArray): SpeechStateSummary {
@@ -139,7 +160,7 @@ class TilawaV3CtcDecoder(
                 if (earlierBoundary in 0 until rawUtterance.length - 1) {
                     rawUtterance.delete(0, earlierBoundary + 1)
                 } else {
-                    rawUtterance.delete(0, rawUtterance.length - TRIM_KEEP_CHARS)
+                    rawUtterance.delete(0, (rawUtterance.length - TRIM_KEEP_CHARS).coerceAtLeast(0))
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.mushafqiyam
 
+import com.mushafqiyam.search.QuranSearchEngine
 import kotlin.math.abs
 
 /**
@@ -234,11 +235,19 @@ object QuranVocabularyFilter {
                 val cIdx = globalIdx++
 
                 // 1. Phonetic transformation of word for canonical continuous tracking:
-                // a. Strip silent Jama'ah Alif (e.g. "قالوا" -> "قالو", "امنوا" -> "امنو")
-                var phonWord = if (norm.endsWith("وا") && norm.length >= 4) {
-                    norm.substring(0, norm.length - 1)
+                // Restore spoken dagger alifs from Uthmani text (e.g. "والصفت" -> "والصافات", "الرحمن" -> "الرحمان")
+                // while keeping Muqattaat expansions and word skeletons untouched.
+                val basePhonWord = if (orig.contains('\u0670') && FuzzyMatcher.normalizeArabic(orig) == norm) {
+                    val imlaiWord = QuranSearchEngine.normalizeImlaiFromUthmani(orig)
+                    if (imlaiWord.isNotBlank() && !imlaiWord.contains(' ')) imlaiWord else norm
                 } else {
                     norm
+                }
+                // a. Strip silent Jama'ah Alif (e.g. "قالوا" -> "قالو", "امنوا" -> "امنو")
+                var phonWord = if (basePhonWord.endsWith("وا") && basePhonWord.length >= 4) {
+                    basePhonWord.substring(0, basePhonWord.length - 1)
+                } else {
+                    basePhonWord
                 }
 
                 // b. Strip silent Waw (e.g. "أُو۟لَٰٓئِكَ" -> "اليك", "أُو۟لُوا۟" -> "الو", "أُو۟لِى" -> "الي", "أُولَٰتِ" -> "الات")
@@ -2189,9 +2198,49 @@ object QuranVocabularyFilter {
         val elapsedMs: Long
     )
 
+    internal fun buildVoiceSearchQueryVariants(phoneticStream: String): List<String> {
+        if (phoneticStream.isBlank()) return emptyList()
+        val variants = LinkedHashSet<String>(8)
+        variants.add(phoneticStream)
+
+        // Spoken Taa Marbouta variants ('ت' in connected speech or 'اه' in waqf -> 'ه')
+        if (phoneticStream.length >= 4 && phoneticStream.endsWith('ت')) {
+            variants.add(phoneticStream.substring(0, phoneticStream.length - 1) + 'ه')
+        }
+        if (phoneticStream.length >= 5 && phoneticStream.endsWith("اه")) {
+            variants.add(phoneticStream.substring(0, phoneticStream.length - 2) + 'ه')
+        }
+
+        // Isolated Shamsi / Qamari initial hamzat-wasl stripping (e.g. "اصاخه" -> "صاخه", "القارعه" -> "لقارعه")
+        val shamsiChars = "تثدذرزسشصضطظلن"
+        val snapshot = variants.toList()
+        for (v in snapshot) {
+            if (v.length >= 5 && v[0] == 'ا') {
+                val c1 = v[1]
+                if (c1 in shamsiChars) {
+                    variants.add(v.substring(1))
+                }
+            }
+        }
+        return variants.toList()
+    }
+
+    private fun stripDefinitePrefixesForSkeleton(skel: String): String {
+        return when {
+            skel.startsWith("وال") && skel.length >= 5 -> skel.substring(3)
+            skel.startsWith("فال") && skel.length >= 5 -> skel.substring(3)
+            skel.startsWith("بال") && skel.length >= 5 -> skel.substring(3)
+            skel.startsWith("كال") && skel.length >= 5 -> skel.substring(3)
+            skel.startsWith("ال") && skel.length >= 4 -> skel.substring(2)
+            (skel.startsWith("و") || skel.startsWith("ف") || skel.startsWith("ب")) && skel.length >= 4 -> skel.substring(1)
+            skel.startsWith("ا") && skel.length >= 4 -> skel.substring(1)
+            else -> skel
+        }
+    }
+
     /**
      * Pure read-only multi-match voice search over all 6,236 verses.
-     * Uses warmed-up verseCanonicalChars and fourGramToVerseIndices.
+     * Uses warmed-up verseCanonicalChars, fourGramToVerseIndices, and skeleton index for single-word fallback.
      * Completely stateless: NEVER mutates confirmedVerseIndex, rolling buffers, or DP arrays!
      */
     fun searchAllMatchingVerses(projectedText: String, limit: Int = 150): VoiceSearchResponse {
@@ -2217,42 +2266,89 @@ object QuranVocabularyFilter {
             )
         }
 
+        val queryVariants = buildVoiceSearchQueryVariants(phoneticStream)
         val stageAMatches = ArrayList<VoiceVerseMatch>()
         val stageAMatchedIndices = HashSet<Int>()
 
-        // Stage A: Exact Phonetic Substring Scan across all 6,236 verses (< 3ms)
-        if (phoneticStream.length >= 5) {
-            for (vIdx in verseCanonicalChars.indices) {
-                if (verseCanonicalChars[vIdx].contains(phoneticStream)) {
-                    val mv = MushafPageRepository.getVerseByGlobalIndex(vIdx)
-                    if (mv != null) {
-                        stageAMatches.add(
-                            VoiceVerseMatch(
-                                verse = mv,
-                                surahName = MushafPageRepository.getSurahName(mv.surah),
-                                matchTier = 0,
-                                score = phoneticStream.length,
-                                density = 1.0
-                            )
+        // Stage A: Exact Phonetic Substring Scan across all 6,236 verses using normalized variants (< 4ms)
+        for (vIdx in verseCanonicalChars.indices) {
+            val refCanon = verseCanonicalChars[vIdx]
+            var matchedVariantLen = 0
+            for (variant in queryVariants) {
+                if (variant.length >= 4 && refCanon.contains(variant)) {
+                    if (variant.length > matchedVariantLen) matchedVariantLen = variant.length
+                }
+            }
+            if (matchedVariantLen > 0) {
+                val mv = MushafPageRepository.getVerseByGlobalIndex(vIdx)
+                if (mv != null) {
+                    stageAMatches.add(
+                        VoiceVerseMatch(
+                            verse = mv,
+                            surahName = MushafPageRepository.getSurahName(mv.surah),
+                            matchTier = 0,
+                            score = matchedVariantLen,
+                            density = 1.0
                         )
-                        stageAMatchedIndices.add(vIdx)
-                    }
+                    )
+                    stageAMatchedIndices.add(vIdx)
                 }
             }
         }
 
         val stageBMatches = ArrayList<VoiceVerseMatch>()
 
-        // Stage B: Isolated-DP Fuzzy Phonetic Fallback via 4-grams
-        if (stageAMatches.size < limit) {
+        // Stage B1: Single-word skeleton fallback (handles dropped dagger alifs like "اصافت" -> "والصافات")
+        if (stageAMatches.size < limit && !projectedText.trim().contains(' ')) {
+            val targetSkels = HashSet<String>(queryVariants.size * 2)
+            for (variant in queryVariants) {
+                val sk = FuzzyMatcher.skeletonWord(variant)
+                if (sk.length >= 3) {
+                    targetSkels.add(sk)
+                    val stripped = stripDefinitePrefixesForSkeleton(sk)
+                    if (stripped.length >= 3) targetSkels.add(stripped)
+                }
+            }
+            for ((indexSkel, globalIndices) in skeletonToGlobalIndices) {
+                if (stageAMatches.size + stageBMatches.size >= limit) break
+                val matchExact = indexSkel in targetSkels
+                val matchStripped = !matchExact && stripDefinitePrefixesForSkeleton(indexSkel) in targetSkels
+                if (matchExact || matchStripped) {
+                    for (gIdx in globalIndices) {
+                        val w = allWords.getOrNull(gIdx) ?: continue
+                        val vIdx = w.displayVerseIndex
+                        if (stageAMatchedIndices.add(vIdx)) {
+                            val mv = MushafPageRepository.getVerseByGlobalIndex(vIdx)
+                            if (mv != null) {
+                                stageBMatches.add(
+                                    VoiceVerseMatch(
+                                        verse = mv,
+                                        surahName = MushafPageRepository.getSurahName(mv.surah),
+                                        matchTier = 1,
+                                        score = w.skeletonText.length,
+                                        density = if (matchExact) 0.95 else 0.90
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stage B2: Isolated-DP Fuzzy Phonetic Fallback via 4-grams across variants
+        if (stageAMatches.size + stageBMatches.size < limit) {
             val candidateHitCounts = HashMap<Int, Int>(256)
-            for (k in 0..phoneticStream.length - 4) {
-                val tetra = phoneticStream.substring(k, k + 4)
-                val matches = fourGramToVerseIndices[tetra] ?: continue
-                if (matches.size <= 300) { // relaxed cap for voice search
-                    for (v in matches) {
-                        if (!stageAMatchedIndices.contains(v)) {
-                            candidateHitCounts[v] = (candidateHitCounts[v] ?: 0) + 1
+            for (variant in queryVariants) {
+                if (variant.length < 4) continue
+                for (k in 0..variant.length - 4) {
+                    val tetra = variant.substring(k, k + 4)
+                    val matches = fourGramToVerseIndices[tetra] ?: continue
+                    if (matches.size <= 300) {
+                        for (v in matches) {
+                            if (!stageAMatchedIndices.contains(v)) {
+                                candidateHitCounts[v] = (candidateHitCounts[v] ?: 0) + 1
+                            }
                         }
                     }
                 }
@@ -2266,9 +2362,20 @@ object QuranVocabularyFilter {
                 val vIdx = entry.key
                 if (vIdx !in verseCanonicalChars.indices) continue
                 val refCanon = verseCanonicalChars[vIdx]
-                val dpResult = alignStreamToRefCompactStateless(phoneticStream, refCanon)
-                val ratio = dpResult.score.toDouble() / phoneticStream.length.toDouble()
-                if (ratio >= 0.72 && dpResult.density >= 0.70) {
+                var bestScore = 0
+                var bestRatio = 0.0
+                var bestDensity = 0.0
+                for (variant in queryVariants) {
+                    if (variant.length < 4) continue
+                    val dpResult = alignStreamToRefCompactStateless(variant, refCanon)
+                    val ratio = dpResult.score.toDouble() / variant.length.toDouble()
+                    if (dpResult.score > bestScore || (dpResult.score == bestScore && dpResult.density > bestDensity)) {
+                        bestScore = dpResult.score
+                        bestRatio = ratio
+                        bestDensity = dpResult.density
+                    }
+                }
+                if (bestRatio >= 0.72 && bestDensity >= 0.70) {
                     val mv = MushafPageRepository.getVerseByGlobalIndex(vIdx)
                     if (mv != null) {
                         stageBMatches.add(
@@ -2276,8 +2383,8 @@ object QuranVocabularyFilter {
                                 verse = mv,
                                 surahName = MushafPageRepository.getSurahName(mv.surah),
                                 matchTier = 1,
-                                score = dpResult.score,
-                                density = dpResult.density
+                                score = bestScore,
+                                density = bestDensity
                             )
                         )
                     }

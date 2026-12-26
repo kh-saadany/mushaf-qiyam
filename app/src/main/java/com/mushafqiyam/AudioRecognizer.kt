@@ -14,6 +14,7 @@ import com.mushafqiyam.asr.TilawaV3PhonemeProjector
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.sqrt
 
@@ -60,6 +61,16 @@ class AudioRecognizer(
 
     private val queueLock = Object()
     private val pcmQueue = ArrayDeque<FloatArray>(MAX_QUEUED_CHUNKS)
+    private val pendingPartialRef = AtomicReference<String?>(null)
+    private val partialDispatchRunnable = Runnable {
+        val latest = pendingPartialRef.getAndSet(null) ?: return@Runnable
+        try {
+            onPartialResult?.invoke(latest)
+        } catch (t: Throwable) {
+            AppLogger.e(TAG, "Exception in onPartialResult: ${t.message}", t)
+            CrashHandler.recordException(appContext, TAG, "Exception in onPartialResult", t)
+        }
+    }
 
     @Volatile
     private var lastSpeechTimestampMs = System.currentTimeMillis()
@@ -301,7 +312,7 @@ class AudioRecognizer(
                 try { audioRecord?.release() } catch (_: Throwable) {}
                 audioRecord = null
                 AppLogger.e(TAG, "AudioRecord failed to initialize (fallback source=$activeSourceName)")
-                onError?.invoke("فشل في تشغيل الميكروفون")
+                mainHandler.post { onError?.invoke("فشل في تشغيل الميكروفون") }
                 return false
             }
 
@@ -344,20 +355,19 @@ class AudioRecognizer(
                                 diagStepElapsedMsSum += result.stepElapsedMs
                                 diagSpeechStateSum += result.speechState
 
+                                if (result.deltaRawTokens.isNotEmpty()) {
+                                    lastSpeechTimestampMs = System.currentTimeMillis()
+                                }
+
                                 val projected = result.cumulativeCanonicalText
                                 lastRawLen = projected.length
 
                                 if (projected.isNotBlank() && projected != lastEmittedProjected) {
                                     lastEmittedProjected = projected
                                     AppLogger.i(TAG, "Tilawa v3 delta='${result.deltaRawTokens}' -> Canonical='$projected'")
-                                    mainHandler.post {
-                                        try {
-                                            onPartialResult?.invoke(projected)
-                                        } catch (t: Throwable) {
-                                            AppLogger.e(TAG, "Exception in onPartialResult: ${t.message}", t)
-                                            CrashHandler.recordException(appContext, TAG, "Exception in onPartialResult", t)
-                                        }
-                                    }
+                                    pendingPartialRef.set(projected)
+                                    mainHandler.removeCallbacks(partialDispatchRunnable)
+                                    mainHandler.post(partialDispatchRunnable)
                                 }
 
                                 if (result.didEndpointReset) {
@@ -414,7 +424,7 @@ class AudioRecognizer(
                             diagRmsSum += rms.toDouble()
                             diagRmsChunks++
                             val now = System.currentTimeMillis()
-                            if (rms > 0.005f) {
+                            if (rms > 0.002f) {
                                 lastSpeechTimestampMs = now
                                 streamClearedForSilence = false
                             }
@@ -455,6 +465,8 @@ class AudioRecognizer(
     }
 
     fun resetStream() {
+        pendingPartialRef.set(null)
+        mainHandler.removeCallbacks(partialDispatchRunnable)
         clearPcmQueue()
         engine.resetAll()
         lastEmittedProjected = ""
@@ -463,6 +475,8 @@ class AudioRecognizer(
 
     fun stopListening() {
         pendingStartListening = false
+        pendingPartialRef.set(null)
+        mainHandler.removeCallbacks(partialDispatchRunnable)
         if (!isRecording.get()) return
         isRecording.set(false)
 

@@ -82,6 +82,58 @@ class TilawaV3CtcDecoderTest {
     }
 
     @Test
+    fun testSilenceEndpointResetsEvenWhenSpeechStateBiasesToSpeech() {
+        val decoder = TilawaV3CtcDecoder(endpointSilenceChunks = 4)
+        val speech = makeSpeechState(dominantClass = 1)
+        val blanks = makeLogProbs(IntArray(8) { 0 })
+
+        val outSpeech = decoder.processStep(
+            makeLogProbs(intArrayOf(idOf('ب'), idOf('i'), idOf('س'), idOf('م'), 0, 0, 0, 0)),
+            speech
+        )
+        assertEquals("بسم", outSpeech.cumulativeCanonicalText)
+
+        // Exact reproduction of 08:58:33 field log: speech_state stays biased to 'speech' during blank silence
+        repeat(3) {
+            val s = decoder.processStep(blanks, speech)
+            assertFalse(s.didEndpointReset)
+            assertEquals("بسم", s.cumulativeCanonicalText)
+        }
+        val resetOut = decoder.processStep(blanks, speech)
+        assertTrue(resetOut.didEndpointReset)
+        assertEquals("", resetOut.cumulativeCanonicalText)
+    }
+
+    @Test
+    fun testLowConfidenceNonSpeechDoesNotSuppressTokens() {
+        val decoder = TilawaV3CtcDecoder()
+        // Equal logits [0, 0, 0] -> softmax(non_speech) = 0.333 < 0.65
+        val uncertainLogits = FloatArray(TilawaV3CtcDecoder.AUX_FRAMES * TilawaV3CtcDecoder.SPEECH_STATE_CLASSES) { 0f }
+        // Slightly higher non_speech [0.0, 0.0, 0.3] -> softmax(non_speech) ≈ 0.40 < 0.65
+        for (t in 0 until TilawaV3CtcDecoder.AUX_FRAMES) {
+            uncertainLogits[t * TilawaV3CtcDecoder.SPEECH_STATE_CLASSES + 2] = 0.3f
+        }
+        val out = decoder.processStep(
+            makeLogProbs(intArrayOf(idOf('ق'), idOf('u'), idOf('ل'), 0, 0, 0, 0, 0)),
+            uncertainLogits
+        )
+        assertEquals("قل", out.cumulativeCanonicalText)
+        assertEquals("قuل", out.deltaRawTokens)
+    }
+
+    @Test
+    fun testRollingCapHandlesSmallMaxCharsWithoutBoundaryNoCrash() {
+        val decoder = TilawaV3CtcDecoder(maxRawUtteranceChars = 12)
+        val speech = makeSpeechState(dominantClass = 1)
+        val h = idOf('ه')
+        val l = idOf('ل')
+        // 16 chars with NO '|' separator when maxRawUtteranceChars = 12 (< TRIM_KEEP_CHARS = 160)
+        decoder.processStep(makeLogProbs(intArrayOf(h, l, h, l, h, l, h, l)), speech)
+        val out = decoder.processStep(makeLogProbs(intArrayOf(h, l, h, l, h, l, h, l)), speech)
+        assertTrue(out.cumulativeCanonicalText.isNotEmpty())
+    }
+
+    @Test
     fun testRollingCapPreservesWordBoundary() {
         val decoder = TilawaV3CtcDecoder(maxRawUtteranceChars = 12)
         val speech = makeSpeechState(dominantClass = 1)

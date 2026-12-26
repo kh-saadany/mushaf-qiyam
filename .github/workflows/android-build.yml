@@ -195,25 +195,26 @@ jobs:
         token: ${{ secrets.GITHUB_TOKEN }}
         artifacts: "release_apks/*.apk"
         tag: "v${{ env.APP_VERSION }}"
-        name: "مصحف القيام — V${{ env.APP_VERSION }} (Tilawa v3 Lite Experimental — Full)"
+        name: "مصحف القيام — V${{ env.APP_VERSION }} (Tilawa v3 Lite Experimental — Lite)"
         allowUpdates: true
         recreate: false
         removeArtifacts: false
         prerelease: true
         body: |
-          ### مصحف القيام — الإصدار التجريبي V0.8.0.0 [full] (Tilawa v3 Lite)
+          ### مصحف القيام — الإصدار التجريبي V0.8.0.1 [lite] (إصلاحات السجلين الميدانيين)
 
-          نسخة تجريبية على فرع `exp/tilawa-v3` تدمج محرك التعرف الصوتي **`Tilawa v3 Lite`** (`23.7 MB`) مباشرة عبر **`onnxruntime-android:1.24.3`** بدلاً من `Sherpa-ONNX (1.13.4) + Zipformer2-CTC v3.1` (مع بقاء الإصدار المستقر `v0.7.8.0` محفوظاً بدون تغيير، ووسم هذا الإصدار كـ `prerelease` حتى انتهاء الاختبار الميداني).
+          تحديث خفيف تجريبي على فرع `exp/tilawa-v3` يُثبّت فوق `v0.8.0.0-full` (موسوم كـ `prerelease`؛ تبقى `v0.8.0.0-full` و`v0.7.8.0` محفوظتين كما هما).
 
-          #### أبرز التغييرات:
-          1. **محرك Tilawa v3 الجديد (`asr/`):** استخراج `KaldiFbankExtractor` (مطابق رقمياً لـ `v2.5.1/fbank.ts` بهامش `< 1e-5`)، إدارة ديناميكية لحالات الكاش (`lite`: 74 حالة، `full`: 98 حالة)، فك تشفير CTC جشع مع رأس `speech_state` لكبح الضوضاء وتصفير الصمت المرن، وإسقاط `tilawa-atomic-v3` (38 رمزاً) مع حماية لفظ الجلالة والإدغام الساكن.
-          2. **إزالة Sherpa-ONNX بالكامل:** اعتماد `onnxruntime-android:1.24.3` متوافق مع محاذاة `16KB` (`PT_LOAD p_align = 0x4000` لكل من `libonnxruntime.so` و`libonnxruntime4j_jni.so`)، خلف واجهة التجريد `StreamingAsrEngine`.
-          3. **تحديث أيقونة التطبيق:** إضافة اسم **«مصحف القيام»** بخط `IBM Plex Sans Arabic Bold` أسفل شعار المصحف والموجة الصوتية داخل المنطقة الآمنة لجميع الكثافات (`Adaptive` + `Monochrome` + `Legacy` + `Round`).
-          4. **توثيق المتابعة الدورية:** تسجيل خطة مراقبة `Tilawa v6` في `ROADMAP.md`.
-          5. **التحقق:** `23/23` اختبار وحدة ناجح محلياً.
+          #### أبرز الإصلاحات:
+          1. **إصلاح بوابة الصمت مع التلاوة الهادئة (`AudioRecognizer.kt`):** خفض عتبة إيقاظ `RMS` من `0.005f` إلى `0.002f` وتحديث `lastSpeechTimestampMs` كلما خرجت فونيمات فعلية لمنع قطع التلاوة الهادئة.
+          2. **دمج إشعارات الواجهة (`AudioRecognizer.kt`):** استخدام `AtomicReference` + `Runnable` واحد على `mainHandler` لمنع معالجة نصوص قديمة أثناء رسم صفحات المصحف، وتمرير `onError` عبر `mainHandler.post`.
+          3. **ضبط التصفير المرن وكبح الضوضاء (`TilawaV3CtcDecoder.kt`):** اعتماد الشرائح الفارغة (`delta.isEmpty()`) لعدّاد الصمت المرن (`1.28s`) وقصر كبح `non_speech` على `mean(softmax) >= 0.65f` مطابقاً لمعايرة `v2.5.1/engine/gating.ts`.
+          4. **تأمين إغلاق الجلسة (`TilawaV3Engine.kt`):** إسناد `env` و`sessionOptions` و`session` مباشرة بعد الإنشاء لتُغلق حتمياً عند فشل فحص المخطط.
+          5. **إصلاح البحث الصوتي والتتبع (`QuranVocabularyFilter.kt`):** استعادة الألفات الخنجرية في `verseCanonicalChars`، ودعم بدائل التاء المربوطة وصلاً ووقفاً وهمزة الوصل الابتدائية قبل الحروف الشمسية ومطابقة الهيكل العظمي للكلمات المفردة (`اصاخت` / `اصاخاه` ← `80:33`، `اصافت` ← `37:1`، `القارعت` ← `101:1–3`).
+          6. **التحقق:** `28/28` اختبار وحدة ناجح محلياً.
 
           #### ملاحظة التثبيت:
-          - تتطلب هذه التجربة تثبيت حزمة **`mushaf-qiyam-v0.8.0.0-full.apk`** لأنها تضم نموذج `tilawa-v3-lite-c16-l256-int8-1.onnx` الجديد وصفحات المصحف الـ 604.
+          - حزمة **`mushaf-qiyam-v0.8.0.1-lite.apk`** مخصصة للترقية فوق **`v0.8.0.0-full`** فقط (ليست للترقية المباشرة من `v0.7.8.0`).
 
 
 

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.mushafqiyam.ui.UpdateCheckerDialog
 import com.mushafqiyam.update.AppUpdateChecker
@@ -80,6 +82,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 sealed class ReaderTarget {
     data object Discovery : ReaderTarget()
@@ -91,7 +94,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MushafQiyam"
-        const val APP_VERSION = "0.8.0.2"
+        const val APP_VERSION = "0.8.0.3"
 
         @Volatile
         private var sharedAudioRecognizer: AudioRecognizer? = null
@@ -1026,6 +1029,34 @@ fun MainAppScreen(
                                     modifier = Modifier.height(28.dp)
                                 ) {
                                     Text("نسخ السجل", fontSize = 10.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        try {
+                                            val logsDir = File(context.cacheDir, "logs").apply { mkdirs() }
+                                            val logFile = File(logsDir, "mushaf_qiyam_logs.txt")
+                                            logFile.writeText(AppLogger.getAllLogsText(), Charsets.UTF_8)
+                                            val uri = FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                logFile
+                                            )
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                putExtra(Intent.EXTRA_SUBJECT, "Mushaf Qiyam Logs v${MainActivity.APP_VERSION}")
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(shareIntent, "مشاركة ملف السجل"))
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "تعذر مشاركة ملف السجل: ${e.message}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceVariant, contentColor = colors.onSurfaceVariant),
+                                    modifier = Modifier.height(28.dp)
+                                ) {
+                                    Text("مشاركة", fontSize = 10.sp)
                                 }
                             }
                         }

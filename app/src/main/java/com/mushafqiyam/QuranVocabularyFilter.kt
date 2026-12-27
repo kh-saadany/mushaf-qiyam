@@ -733,7 +733,8 @@ object QuranVocabularyFilter {
 
         // Secondary fallback: Word-based window tracking (if space-separated words exist)
         if (rawWords.size >= 2) {
-            val windowResult = trackWithinSequentialWindow(rawWords)
+            val recentRawWords = if (rawWords.size > 8) rawWords.takeLast(8) else rawWords
+            val windowResult = trackWithinSequentialWindow(recentRawWords)
             if (windowResult.filteredText.isNotBlank()) {
                 lastMatchedSpeechTimeMs = now
                 discoveryRollingWords.clear()
@@ -838,13 +839,14 @@ object QuranVocabularyFilter {
         java.util.Arrays.fill(currGap, 0, n + 2, 0)
 
         val maxWeakGap = 3
+        val maxStrongGap = 5
 
         for (i in 1..m) {
             val sc = stream[i - 1]
             for (j in 1..n) {
                 if (sc == ref[j - 1]) {
-                    // Can extend previous match if established (>= 4) or gap is within limit
-                    if (prevScore[j - 1] > 0 && (prevScore[j - 1] >= 4 || prevGap[j - 1] <= maxWeakGap)) {
+                    // Can extend previous match if established (>= 4) within maxStrongGap or weak within maxWeakGap
+                    if (prevScore[j - 1] > 0 && ((prevScore[j - 1] >= 4 && prevGap[j - 1] <= maxStrongGap) || prevGap[j - 1] <= maxWeakGap)) {
                         currScore[j] = prevScore[j - 1] + 1
                         currStart[j] = if (prevStart[j - 1] > 0) prevStart[j - 1] else j
                         currGap[j] = 0
@@ -867,8 +869,10 @@ object QuranVocabularyFilter {
                         val gap = currGap[j - 1] + 1
                         // Guard against runaway horizontal gaps across verses:
                         // Discard weak matches (<= 3) when gap exceeds maxWeakGap to allow clean local restarts.
-                        // For deeper matches (>= 4), reset if span exceeds twice the score or density drops below 0.55.
-                        if ((prevS <= 3 && gap > maxWeakGap) || (prevS >= 4 && span >= 8 && (span > 2 * prevS || localDensity < 0.55))) {
+                        // For deeper matches (>= 4), enforce maxStrongGap in addition to span/density checks.
+                        if ((prevS <= 3 && gap > maxWeakGap) ||
+                            (prevS >= 4 && (gap > maxStrongGap || (span >= 8 && (span > 2 * prevS || localDensity < 0.55))))
+                        ) {
                             currScore[j] = 0
                             currStart[j] = j
                             currGap[j] = 0
@@ -904,6 +908,7 @@ object QuranVocabularyFilter {
         dpPrevGap = prevGap
         dpCurrGap = currGap
 
+        var bestNetScore = Int.MIN_VALUE
         var bestScore = 0
         var bestStartJ = 0
         var bestEndJ = 0
@@ -915,7 +920,14 @@ object QuranVocabularyFilter {
                 val st = prevStart[j]
                 val span = maxOf(1, j - st + 1)
                 val dens = s.toDouble() / span.toDouble()
-                if (dens >= 0.60 && (s > bestScore || (s == bestScore && dens > bestDensity))) {
+                val netScore = 2 * s - span
+                if (dens >= 0.60 && (
+                        netScore > bestNetScore ||
+                        (netScore == bestNetScore && s > bestScore) ||
+                        (netScore == bestNetScore && s == bestScore && dens > bestDensity)
+                    )
+                ) {
+                    bestNetScore = netScore
                     bestScore = s
                     bestStartJ = st
                     bestEndJ = j
@@ -942,7 +954,7 @@ object QuranVocabularyFilter {
         val vStart = maxOf(0, minOf(utteranceAnchorVerseIndex, confirmedVerseIndex - 1))
         val effectiveStart = maxOf(0, maxOf(vStart, confirmedVerseIndex - 7))
         val vEnd = if (confirmedVerseIndex in 0..6) {
-            maxOf(6, minOf(verseCanonicalChars.size - 1, confirmedVerseIndex + 2))
+            minOf(6, verseCanonicalChars.size - 1)
         } else {
             minOf(verseCanonicalChars.size - 1, confirmedVerseIndex + 2)
         }
@@ -963,7 +975,7 @@ object QuranVocabularyFilter {
         }
 
         // Align the tail of stream against refWindow
-        val maxTailLen = (refWindow.length * 4 / 3).coerceAtLeast(20)
+        val maxTailLen = minOf(56, (refWindow.length * 4 / 3).coerceAtLeast(20))
         val streamToAlign = if (stream.length > maxTailLen) stream.substring(stream.length - maxTailLen) else stream
         val phonStreamToAlign = toPhoneticCanonicalStream(streamToAlign)
 
@@ -992,7 +1004,14 @@ object QuranVocabularyFilter {
             // Tail Sub-Stream Fallback: If initial breath/words diluted ratio, test sub-stream tail
             var recoveredByTail = false
             if (phonStreamToAlign.length >= 8) {
-                for (tailSkip in listOf(2, 4, phonStreamToAlign.length / 2)) {
+                val tailSkips = listOf(
+                    2,
+                    4,
+                    phonStreamToAlign.length / 2,
+                    phonStreamToAlign.length - 32,
+                    phonStreamToAlign.length - 18
+                ).filter { it in 1..(phonStreamToAlign.length - 4) }.distinct()
+                for (tailSkip in tailSkips) {
                     if (phonStreamToAlign.length - tailSkip >= 4) {
                         val tailStream = phonStreamToAlign.substring(tailSkip)
                         val tailRes = alignStreamToRefCompact(tailStream, refWindow)
@@ -1175,7 +1194,7 @@ object QuranVocabularyFilter {
         val charProgress = (offsetInVerse.toFloat() / maxOf(1, totalVerseChars).toFloat()).coerceIn(0f, 1f)
 
         val reachedDallin = stream.contains("ضالين") || stream.contains("ضلين") ||
-            offsetInVerse >= totalVerseChars - 7 || wordInAyah >= totalWords - 1
+            offsetInVerse >= totalVerseChars - 4 || wordInAyah >= totalWords - 1
         if (mv != null && mv.surah == 1 && mv.ayah == 7 && reachedDallin) {
             enterDiscoveryMode("Completed Al-Fatihah 1:7 (ولا الضالين)")
             discoveryRollingChars.setLength(0)
@@ -1628,7 +1647,11 @@ object QuranVocabularyFilter {
             }
         }
 
-        if (substantiveChain.isEmpty()) {
+        val isSingleShortParticleOnly = substantiveChain.size == 1 && (
+            substantiveChain[0].word.normalizedText.length <= 2 ||
+                SHORT_PARTICLES.contains(substantiveChain[0].word.normalizedText)
+        )
+        if (substantiveChain.isEmpty() || isSingleShortParticleOnly) {
             handleMismatchFrame(rawWords)
             return TrackingResult("", null, null, 0, 0.0, recitationMode)
         }
@@ -1690,6 +1713,23 @@ object QuranVocabularyFilter {
             hasSamePhraseRemainingInCurrentVerse(wordsInTargetVerse.map { it.word })
         } else {
             false
+        }
+
+        val isMultiVerseSkip = targetVerseIdx > confirmedVerseIndex + 1
+        val isInsideFatihah = (confirmedVerseIndex in 0..5 && targetVerseIdx <= 6)
+        val hasThreeOrderedWordsForSkip = wordsInTargetVerse.size >= 3 &&
+            wordsInTargetVerse.zipWithNext().all { (a, b) -> b.word.globalIndex > a.word.globalIndex }
+        val isMultiVerseSkipBlocked = isMultiVerseSkip && !isInsideFatihah && !hasThreeOrderedWordsForSkip
+
+        if (isMultiVerseSkipBlocked) {
+            if (wordsInCurrentVerse.isNotEmpty()) {
+                return buildTrackingResponse(
+                    matchedWords = wordsInCurrentVerse.map { it.word },
+                    verseIdx = confirmedVerseIndex,
+                    highestSim = wordsInCurrentVerse.maxOf { it.sim }
+                )
+            }
+            return TrackingResult("", null, null, 0, 0.0, recitationMode)
         }
 
         if (!isBlockedByUnrecitedCurrentVerseOverlap &&
@@ -1787,7 +1827,7 @@ object QuranVocabularyFilter {
         if (mv != null && mv.surah == 1 && mv.ayah == 7) {
             val fatihahEndWordIdx = verseFirstWordIndex[6] + verseWordCount[6] - 1 // "الضالين"
             val reachedEndOfFatihah = matchedWords.any { w ->
-                w.globalIndex >= fatihahEndWordIdx || w.skeletonText == "الضلين" || w.skeletonText == "المغضوب"
+                w.globalIndex >= fatihahEndWordIdx || w.skeletonText == "الضلين"
             }
             if (reachedEndOfFatihah) {
                 enterDiscoveryMode("Completed Al-Fatihah 1:7 (ولا الضالين)")

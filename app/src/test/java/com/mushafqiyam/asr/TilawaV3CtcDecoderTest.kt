@@ -145,4 +145,22 @@ class TilawaV3CtcDecoderTest {
         assertTrue("Expected trailing 'الله' to remain, actual='${out.cumulativeCanonicalText}'", out.cumulativeCanonicalText.contains("الله"))
         assertFalse("Expected leading 'بسم' to be trimmed, actual='${out.cumulativeCanonicalText}'", out.cumulativeCanonicalText.startsWith("بسم"))
     }
+
+    @Test
+    fun testDefaultRollingCapBoundsContinuousRecitation() {
+        assertEquals(120, TilawaV3CtcDecoder.MAX_RAW_UTTERANCE_CHARS)
+        val decoder = TilawaV3CtcDecoder()
+        val speech = makeSpeechState(dominantClass = 1)
+        val word = intArrayOf(idOf('م'), idOf('a'), idOf('ن'), idOf('|'), idOf('ط'), idOf('a'), idOf('غ'), idOf('|'))
+        var lastLen = 0
+        repeat(40) {
+            val out = decoder.processStep(makeLogProbs(word), speech)
+            lastLen = out.cumulativeCanonicalText.length
+            assertTrue(
+                "Projected cumulative buffer grew too large ($lastLen chars)",
+                lastLen <= TilawaV3CtcDecoder.MAX_RAW_UTTERANCE_CHARS
+            )
+        }
+        assertTrue("Expected buffer to stay non-empty after continuous stream", lastLen > 0)
+    }
 }

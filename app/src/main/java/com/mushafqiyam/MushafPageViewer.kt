@@ -274,7 +274,7 @@ private fun MushafSinglePageCanvas(
         isLoading = false
     }
 
-    val (currentLine, nextLine) = remember(pageNumber, activeSurah, activeAyah, activeLineNumber, MushafPageRepository.isInitialized) {
+    val (currentLine, _) = remember(pageNumber, activeSurah, activeAyah, activeLineNumber, MushafPageRepository.isInitialized) {
         if (MushafPageRepository.isInitialized) {
             val pageLines = MushafPageRepository.getPageLines(pageNumber)
             if (activeLineNumber > 0) {
@@ -293,18 +293,27 @@ private fun MushafSinglePageCanvas(
         }
     }
 
-    val activeBoxes = remember(currentLine, pageNumber, activeSurah, activeAyah, MushafPageRepository.isInitialized) {
-        if (currentLine != null) {
-            currentLine.boxes
-        } else if (MushafPageRepository.isInitialized) {
+    val allAyahBoxes = remember(pageNumber, activeSurah, activeAyah, MushafPageRepository.isInitialized) {
+        if (MushafPageRepository.isInitialized && activeSurah > 0 && activeAyah > 0) {
             MushafPageRepository.getAyahBoxesOnPage(pageNumber, activeSurah, activeAyah)
         } else {
             emptyList()
         }
     }
 
-    val lookaheadBoxes = remember(nextLine) {
-        nextLine?.boxes ?: emptyList()
+    val activeLineBoxes = remember(currentLine, allAyahBoxes, activeSurah, activeAyah) {
+        val inCurrentLine = currentLine?.boxes
+            ?.filter { it.surah == activeSurah && it.ayah == activeAyah }
+            .orEmpty()
+        if (inCurrentLine.isNotEmpty()) inCurrentLine else allAyahBoxes
+    }
+
+    val otherAyahLineBoxes = remember(allAyahBoxes, activeLineBoxes) {
+        if (allAyahBoxes.size <= activeLineBoxes.size) {
+            emptyList()
+        } else {
+            allAyahBoxes.filter { box -> activeLineBoxes.none { it == box } }
+        }
     }
 
     var tapCount by remember { mutableIntStateOf(0) }
@@ -404,23 +413,36 @@ private fun MushafSinglePageCanvas(
                     val cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                     val strokeWidth = 1.5.dp.toPx()
 
-                    // 1. Draw lookahead upcoming line with a subtle, soft translucent tint
-                    for (box in lookaheadBoxes) {
+                    val ayahSpanFill = extra.activeHighlightFill.copy(
+                        alpha = (extra.activeHighlightFill.alpha * 0.45f).coerceAtLeast(0.08f)
+                    )
+                    val ayahSpanBorder = extra.activeHighlightBorder.copy(alpha = 0.25f)
+
+                    // 1. Draw remaining lines of the same multi-line ayah with a lighter shade
+                    for (box in otherAyahLineBoxes) {
                         val left = box.normLeft * w
                         val top = box.normTop * h
                         val boxW = (box.normRight - box.normLeft) * w
                         val boxH = (box.normBottom - box.normTop) * h
 
                         drawRoundRect(
-                            color = extra.lookaheadHighlightFill,
+                            color = ayahSpanFill,
                             topLeft = Offset(left, top),
                             size = Size(boxW, boxH),
                             cornerRadius = cornerRadius
                         )
+
+                        drawRoundRect(
+                            color = ayahSpanBorder,
+                            topLeft = Offset(left, top),
+                            size = Size(boxW, boxH),
+                            cornerRadius = cornerRadius,
+                            style = Stroke(width = strokeWidth * 0.7f)
+                        )
                     }
 
-                    // 2. Draw active currently recited line with clear highlight
-                    for (box in activeBoxes) {
+                    // 2. Draw active ayah segment on the current line (or whole ayah if single-line)
+                    for (box in activeLineBoxes) {
                         val left = box.normLeft * w
                         val top = box.normTop * h
                         val boxW = (box.normRight - box.normLeft) * w

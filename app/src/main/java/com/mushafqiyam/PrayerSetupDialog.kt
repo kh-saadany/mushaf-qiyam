@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -32,18 +33,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.mushafqiyam.asr.DeviceCapabilityAdvisor
+import com.mushafqiyam.asr.TilawaModelManager
+import com.mushafqiyam.asr.TilawaModelTier
+import com.mushafqiyam.asr.UpgradeRecommendation
 import com.mushafqiyam.ui.theme.AppThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 fun PrayerSetupDialog(
     savedBookmark: Triple<Int, Int, Int>?, // (page, surah, ayah)
     initialConfig: PrayerSessionConfig = PrayerSessionConfig(totalRakahs = 2, isQiyamMode = true),
     appVersion: String = MainActivity.APP_VERSION,
-    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    themeMode: AppThemeMode = AppThemeMode.LIGHT,
     onThemeModeChange: (AppThemeMode) -> Unit = {},
     onDismiss: () -> Unit,
     onSaveOnly: ((PrayerSessionConfig) -> Unit)? = null,
     onCheckForUpdate: () -> Unit = {},
+    onSwitchModelTier: (suspend (TilawaModelTier) -> Boolean)? = null,
+    onDeleteFullModel: (suspend () -> Boolean)? = null,
     onStartPrayer: (PrayerSessionConfig) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -154,7 +166,6 @@ fun PrayerSetupDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 listOf(
-                                    AppThemeMode.SYSTEM to "تلقائي",
                                     AppThemeMode.LIGHT to "نهاري",
                                     AppThemeMode.SEPIA to "دافئ",
                                     AppThemeMode.DARK to "ليلي"
@@ -274,6 +285,14 @@ fun PrayerSetupDialog(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
+                    // Speech Engine Model Upgrade Card (optional tilawa-v3-full 65 MB)
+                    SpeechModelUpgradeCard(
+                        onSwitchModelTier = onSwitchModelTier,
+                        onDeleteFullModel = onDeleteFullModel
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     // App Information & Update Checker Card
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -324,6 +343,290 @@ fun PrayerSetupDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeechModelUpgradeCard(
+    onSwitchModelTier: (suspend (TilawaModelTier) -> Boolean)? = null,
+    onDeleteFullModel: (suspend () -> Boolean)? = null
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+
+    val capability = remember { DeviceCapabilityAdvisor.assess(context) }
+    var isFullDownloaded by remember { mutableStateOf(TilawaModelManager.isFullModelDownloaded(context)) }
+    var selectedTier by remember { mutableStateOf(TilawaModelManager.getEffectiveTier(context)) }
+    var isDownloading by remember { mutableStateOf(false) }
+    var isSwitching by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var downloadedMbText by remember { mutableStateOf("") }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var isErrorStatus by remember { mutableStateOf(false) }
+    val cancelFlag = remember { AtomicBoolean(false) }
+
+    val badgeColor = when (capability.recommendation) {
+        UpgradeRecommendation.RECOMMENDED -> colors.primary
+        UpgradeRecommendation.COMPATIBLE -> colors.secondary
+        UpgradeRecommendation.NOT_RECOMMENDED -> colors.error
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surfaceVariant,
+        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.5f))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "محرك التعرف الصوتي",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = colors.onSurface
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(badgeColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = capability.titleAr,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = "النشط حالياً: ${selectedTier.displayNameAr} (${selectedTier.approxSizeLabel})",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface
+            )
+
+            val ramText = String.format(Locale.US, "%.1f GB", capability.totalRamGb)
+            val perfText = capability.measuredLiteAvgStepMs?.let { " | الأداء المقاس: ${it.toInt()} ms" } ?: ""
+            Text(
+                text = "الذاكرة: $ramText | المساحة الفارغة: ${capability.freeStorageMb} MB$perfText",
+                fontSize = 10.sp,
+                color = colors.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = capability.reasonAr,
+                fontSize = 11.sp,
+                color = colors.onSurfaceVariant,
+                lineHeight = 16.sp
+            )
+
+            if (isDownloading) {
+                Spacer(modifier = Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = downloadProgress.coerceIn(0f, 1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = colors.primary,
+                    trackColor = colors.outline.copy(alpha = 0.25f)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "جاري التحميل... ${(downloadProgress * 100).toInt()}% ($downloadedMbText)",
+                        fontSize = 11.sp,
+                        color = colors.onSurface
+                    )
+                    TextButton(
+                        onClick = { cancelFlag.set(true) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Text("إلغاء", fontSize = 11.sp, color = colors.error)
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.height(10.dp))
+                if (!isFullDownloaded) {
+                    Button(
+                        onClick = {
+                            cancelFlag.set(false)
+                            isDownloading = true
+                            downloadProgress = 0f
+                            downloadedMbText = "0 / 65 MB"
+                            statusMessage = null
+                            isErrorStatus = false
+
+                            scope.launch {
+                                val result = TilawaModelManager.downloadFullModel(
+                                    context = context,
+                                    isCancelled = { cancelFlag.get() },
+                                    onProgress = { dl, total ->
+                                        val pct = if (total > 0L) (dl.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                                        val dlMb = String.format(Locale.US, "%.1f", dl / (1024.0 * 1024.0))
+                                        val totalMb = String.format(Locale.US, "%.1f", total / (1024.0 * 1024.0))
+                                        scope.launch(Dispatchers.Main) {
+                                            downloadProgress = pct
+                                            downloadedMbText = "$dlMb / $totalMb MB"
+                                        }
+                                    }
+                                )
+                                isDownloading = false
+                                result.onSuccess {
+                                    isFullDownloaded = true
+                                    isSwitching = true
+                                    val activated = if (onSwitchModelTier != null) {
+                                        onSwitchModelTier(TilawaModelTier.FULL)
+                                    } else {
+                                        TilawaModelManager.setSelectedTier(context, TilawaModelTier.FULL)
+                                        true
+                                    }
+                                    isSwitching = false
+                                    selectedTier = TilawaModelManager.getEffectiveTier(context)
+                                    if (activated) {
+                                        isErrorStatus = false
+                                        statusMessage = "تم تحميل وتفعيل النموذج الأقوى بنجاح."
+                                    } else {
+                                        isErrorStatus = true
+                                        statusMessage = "تعذر تفعيل النموذج الأقوى على هذا الجهاز؛ تم الرجوع تلقائياً للنموذج الخفيف."
+                                    }
+                                }.onFailure { err ->
+                                    isErrorStatus = true
+                                    statusMessage = err.message ?: "تعذر تحميل النموذج الأقوى"
+                                }
+                            }
+                        },
+                        enabled = capability.hasEnoughStorage && !isSwitching,
+                        modifier = Modifier.fillMaxWidth().height(38.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.primary,
+                            contentColor = colors.onPrimary
+                        )
+                    ) {
+                        Text(
+                            text = if (isSwitching) "جاري التفعيل..." else "تحميل وتفعيل النموذج الأقوى (65 MB)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val targetTier = if (selectedTier == TilawaModelTier.FULL) {
+                            TilawaModelTier.LITE
+                        } else {
+                            TilawaModelTier.FULL
+                        }
+                        Button(
+                            onClick = {
+                                isSwitching = true
+                                statusMessage = null
+                                isErrorStatus = false
+                                scope.launch {
+                                    val ok = if (onSwitchModelTier != null) {
+                                        onSwitchModelTier(targetTier)
+                                    } else {
+                                        TilawaModelManager.setSelectedTier(context, targetTier)
+                                        true
+                                    }
+                                    isSwitching = false
+                                    selectedTier = TilawaModelManager.getEffectiveTier(context)
+                                    if (ok) {
+                                        isErrorStatus = false
+                                        statusMessage = "تم التبديل إلى ${selectedTier.displayNameAr}."
+                                    } else {
+                                        isErrorStatus = true
+                                        statusMessage = "تعذر التبديل إلى ${targetTier.displayNameAr}؛ تم الإبقاء على النموذج الخفيف."
+                                    }
+                                }
+                            },
+                            enabled = !isSwitching,
+                            modifier = Modifier.weight(1.4f).height(36.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.primary,
+                                contentColor = colors.onPrimary
+                            )
+                        ) {
+                            Text(
+                                text = when {
+                                    isSwitching -> "جاري التبديل..."
+                                    selectedTier == TilawaModelTier.FULL -> "الرجوع للنموذج الخفيف"
+                                    else -> "تفعيل النموذج الأقوى"
+                                },
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                isSwitching = true
+                                statusMessage = null
+                                isErrorStatus = false
+                                scope.launch {
+                                    val deleted = if (onDeleteFullModel != null) {
+                                        onDeleteFullModel()
+                                    } else {
+                                        withContext(Dispatchers.IO) {
+                                            TilawaModelManager.deleteFullModel(context)
+                                        }
+                                    }
+                                    isSwitching = false
+                                    isFullDownloaded = TilawaModelManager.isFullModelDownloaded(context)
+                                    selectedTier = TilawaModelManager.getEffectiveTier(context)
+                                    if (deleted) {
+                                        isErrorStatus = false
+                                        statusMessage = "تم حذف النموذج الأقوى وتحرير 65 MB."
+                                    } else {
+                                        isErrorStatus = true
+                                        statusMessage = "تعذر حذف النموذج الأقوى."
+                                    }
+                                }
+                            },
+                            enabled = !isSwitching,
+                            modifier = Modifier.weight(1f).height(36.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            border = BorderStroke(1.dp, colors.error.copy(alpha = 0.7f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error)
+                        ) {
+                            Text("حذف الأقوى", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+
+            statusMessage?.let { msg ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = msg,
+                    fontSize = 11.sp,
+                    color = if (isErrorStatus) colors.error else colors.primary
+                )
             }
         }
     }

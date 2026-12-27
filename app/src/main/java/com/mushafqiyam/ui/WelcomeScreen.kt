@@ -46,7 +46,7 @@ fun WelcomeScreen(
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenBookmarks: () -> Unit,
-    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    themeMode: AppThemeMode = AppThemeMode.LIGHT,
     onThemeModeChange: (AppThemeMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -71,7 +71,7 @@ fun WelcomeScreen(
                     .padding(vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Compact 4-option Theme Selector
+                // Compact 3-option Theme Selector
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = colors.surfaceVariant,
@@ -83,7 +83,6 @@ fun WelcomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val options = listOf(
-                            AppThemeMode.SYSTEM to "تلقائي",
                             AppThemeMode.LIGHT to "نهاري",
                             AppThemeMode.SEPIA to "دافئ",
                             AppThemeMode.DARK to "ليلي"

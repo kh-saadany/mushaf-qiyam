@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import com.mushafqiyam.asr.SpeechStateSummary
 import com.mushafqiyam.asr.StreamingAsrEngine
+import com.mushafqiyam.asr.TilawaModelManager
+import com.mushafqiyam.asr.TilawaModelTier
 import com.mushafqiyam.asr.TilawaV3Engine
 import com.mushafqiyam.asr.TilawaV3PhonemeProjector
 import java.io.File
@@ -52,6 +54,10 @@ class AudioRecognizer(
 
     val isEngineInitialized: Boolean
         get() = engine.isInitialized
+
+    @Volatile
+    var activeModelTier: TilawaModelTier = TilawaModelTier.LITE
+        private set
 
     val activeEngineInfo: String
         get() = "${engine.engineName} [${engine.modelTierInfo}]"
@@ -156,34 +162,73 @@ class AudioRecognizer(
         return try {
             AppLogger.i(TAG, "Initializing ${engine.engineName} (Dir: $modelDirInAssets)...")
 
-            var modelPath: String? = null
-            for (candidate in MODEL_CANDIDATES) {
-                val resolved = resolveFilePath(modelDirInAssets, candidate)
-                if (resolved != null) {
-                    modelPath = resolved
-                    break
+            // Always ensure LITE fallback exists on disk when bundled in APK
+            val litePath = resolveFilePath(modelDirInAssets, TilawaModelTier.LITE.fileName)
+            var fallbackPath: String? = litePath
+            if (fallbackPath == null) {
+                for (candidate in MODEL_CANDIDATES) {
+                    val resolved = resolveFilePath(modelDirInAssets, candidate)
+                    if (resolved != null) {
+                        fallbackPath = resolved
+                        break
+                    }
                 }
             }
 
-            val modelFile = if (modelPath != null) File(modelPath) else null
-            if (modelPath != null && modelFile != null && modelFile.exists()) {
-                AppLogger.i(TAG, "Model candidate: ${modelFile.name} (${modelFile.length()} bytes)")
+            val desiredTier = TilawaModelManager.getEffectiveTier(appContext)
+            var initSucceeded = false
 
-                if (modelFile.length() < MIN_MODEL_BYTES) {
-                    AppLogger.e(TAG, "ABORTING: Model file is suspiciously small (< 10MB, actual: ${modelFile.length()} bytes).")
-                    mainHandler.post { onError?.invoke("ملف نموذج التلاوة غير مكتمل (${modelFile.length() / 1024} KB)") }
-                    return false
+            if (desiredTier == TilawaModelTier.FULL) {
+                val fullFile = TilawaModelManager.getModelFile(appContext, TilawaModelTier.FULL)
+                if (fullFile.exists() && fullFile.length() >= TilawaModelManager.MIN_FULL_MODEL_BYTES) {
+                    AppLogger.i(TAG, "Attempting FULL model init: ${fullFile.name} (${fullFile.length()} bytes)")
+                    initSucceeded = try {
+                        engine.initialize(fullFile.absolutePath)
+                    } catch (t: Throwable) {
+                        AppLogger.e(TAG, "FULL model init threw exception/OOM; falling back to LITE", t)
+                        false
+                    }
+                    if (initSucceeded) {
+                        activeModelTier = TilawaModelTier.FULL
+                    } else {
+                        try { engine.release() } catch (_: Throwable) {}
+                        TilawaModelManager.setSelectedTier(appContext, TilawaModelTier.LITE)
+                        AppLogger.w(TAG, "Reset selected model tier to LITE after FULL init failure")
+                    }
+                } else {
+                    TilawaModelManager.setSelectedTier(appContext, TilawaModelTier.LITE)
                 }
+            }
 
-                val ok = engine.initialize(modelPath)
-                if (!ok) {
-                    AppLogger.e(TAG, "${engine.engineName} failed to initialize with $modelPath")
-                    mainHandler.post { onError?.invoke("تنبيه المحرك: تعذر تهيئة نموذج Tilawa v3") }
-                    return false
+            if (!initSucceeded) {
+                val modelFile = if (fallbackPath != null) File(fallbackPath) else null
+                if (fallbackPath != null && modelFile != null && modelFile.exists()) {
+                    AppLogger.i(TAG, "Model candidate: ${modelFile.name} (${modelFile.length()} bytes)")
+
+                    if (modelFile.length() < MIN_MODEL_BYTES) {
+                        AppLogger.e(TAG, "ABORTING: Model file is suspiciously small (< 10MB, actual: ${modelFile.length()} bytes).")
+                        mainHandler.post { onError?.invoke("ملف نموذج التلاوة غير مكتمل (${modelFile.length() / 1024} KB)") }
+                        return false
+                    }
+
+                    val ok = engine.initialize(fallbackPath)
+                    if (!ok) {
+                        AppLogger.e(TAG, "${engine.engineName} failed to initialize with $fallbackPath")
+                        mainHandler.post { onError?.invoke("تنبيه المحرك: تعذر تهيئة نموذج Tilawa v3") }
+                        return false
+                    }
+                    activeModelTier = if (modelFile.name == TilawaModelTier.FULL.fileName) {
+                        TilawaModelTier.FULL
+                    } else {
+                        TilawaModelTier.LITE
+                    }
+                    initSucceeded = true
                 }
+            }
 
+            if (initSucceeded) {
                 cleanupLegacyModels()
-                AppLogger.i(TAG, "Engine initialized successfully: $activeEngineInfo")
+                AppLogger.i(TAG, "Engine initialized successfully: $activeEngineInfo (tier=${activeModelTier.storageValue})")
                 logMemoryUsage("Post-Init")
                 if (pendingStartListening) {
                     pendingStartListening = false
@@ -388,6 +433,9 @@ class AudioRecognizer(
                             val ss = diagSpeechStateSum
                             val dropped = diagDroppedChunks
                             resetDiagnostics()
+                            if (steps > 0 && avgStepMs > 0f && activeModelTier == TilawaModelTier.LITE) {
+                                TilawaModelManager.saveMeasuredLiteStepMs(appContext, avgStepMs)
+                            }
                             AppLogger.i(
                                 TAG,
                                 "AudioDiag: avgRms=${"%.4f".format(avgRms)} peakRms=${"%.4f".format(peakRms)} chunks=$chunks steps=$steps avgStepMs=${"%.1f".format(avgStepMs)} speech=${ss.speechFrames} sil=${ss.silenceFrames} nonSpeech=${ss.nonSpeechFrames} dropped=$dropped rawLen=$lastRawLen"
@@ -503,6 +551,82 @@ class AudioRecognizer(
 
         logMemoryUsage("Stop-Listening")
         AppLogger.i(TAG, "Audio recording and inference worker stopped")
+    }
+
+    /**
+     * Safely swaps the active ONNX model tier without ever holding two sessions in RAM.
+     * Automatically rolls back to LITE if initializing FULL fails or throws OOM.
+     */
+    @Synchronized
+    fun switchModelTier(targetTier: TilawaModelTier): Boolean {
+        if (engine.isInitialized && activeModelTier == targetTier) {
+            TilawaModelManager.setSelectedTier(appContext, targetTier)
+            return true
+        }
+
+        val wasListening = isRecording.get()
+        stopListening()
+        clearPcmQueue()
+
+        // Release active session completely BEFORE loading the replacement model
+        try {
+            engine.release()
+        } catch (t: Throwable) {
+            AppLogger.w(TAG, "Error releasing current engine before swap: ${t.localizedMessage}")
+        }
+        logMemoryUsage("Pre-Switch-${targetTier.storageValue}")
+
+        val targetFile: File? = when (targetTier) {
+            TilawaModelTier.FULL -> {
+                val f = TilawaModelManager.getModelFile(appContext, TilawaModelTier.FULL)
+                if (f.exists() && f.length() >= TilawaModelManager.MIN_FULL_MODEL_BYTES) f else null
+            }
+            TilawaModelTier.LITE -> {
+                val path = resolveFilePath(TilawaModelManager.MODEL_DIR_NAME, TilawaModelTier.LITE.fileName)
+                if (path != null) File(path) else null
+            }
+        }
+
+        var switched = false
+        if (targetFile != null) {
+            switched = try {
+                engine.initialize(targetFile.absolutePath)
+            } catch (t: Throwable) {
+                AppLogger.e(TAG, "Failed to initialize ${targetTier.storageValue} model during swap", t)
+                false
+            }
+        }
+
+        if (switched) {
+            activeModelTier = targetTier
+            TilawaModelManager.setSelectedTier(appContext, targetTier)
+            logMemoryUsage("Post-Switch-${targetTier.storageValue}")
+            AppLogger.i(TAG, "Switched active model tier to ${targetTier.storageValue}: $activeEngineInfo")
+            if (wasListening) startListening()
+            return true
+        }
+
+        // Rollback cleanly to LITE if FULL failed
+        if (targetTier == TilawaModelTier.FULL) {
+            try { engine.release() } catch (_: Throwable) {}
+            TilawaModelManager.setSelectedTier(appContext, TilawaModelTier.LITE)
+            val litePath = resolveFilePath(TilawaModelManager.MODEL_DIR_NAME, TilawaModelTier.LITE.fileName)
+            if (litePath != null) {
+                val restored = try {
+                    engine.initialize(litePath)
+                } catch (t: Throwable) {
+                    AppLogger.e(TAG, "Rollback to LITE failed", t)
+                    false
+                }
+                if (restored) {
+                    activeModelTier = TilawaModelTier.LITE
+                    logMemoryUsage("Rollback-LITE")
+                    AppLogger.w(TAG, "Rolled back cleanly to LITE after FULL swap failure")
+                    if (wasListening) startListening()
+                }
+            }
+        }
+        return false
     }
 
     fun release() {

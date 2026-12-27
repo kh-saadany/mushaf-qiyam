@@ -45,7 +45,6 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Bookmarks
-import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FormatLineSpacing
@@ -74,6 +73,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import com.mushafqiyam.asr.TilawaModelManager
+import com.mushafqiyam.asr.TilawaModelTier
 import com.mushafqiyam.ui.UpdateCheckerDialog
 import com.mushafqiyam.update.AppUpdateChecker
 import com.mushafqiyam.update.UpdateCheckResult
@@ -94,7 +95,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MushafQiyam"
-        const val APP_VERSION = "0.8.0.3"
+        const val APP_VERSION = "0.8.1.0"
 
         @Volatile
         private var sharedAudioRecognizer: AudioRecognizer? = null
@@ -168,7 +169,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainAppScreen(
     getAudioRecognizer: () -> AudioRecognizer,
-    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    themeMode: AppThemeMode = AppThemeMode.LIGHT,
     onThemeModeChange: (AppThemeMode) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -998,66 +999,57 @@ fun MainAppScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "السجلات (${logs.size})",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.onSurface,
-                                modifier = Modifier.clickable { showLogs = !showLogs }
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(
-                                    onClick = { showLogs = !showLogs },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
-                                    modifier = Modifier.height(28.dp)
-                                ) {
-                                    Text(if (showLogs) "إخفاء السجل" else "عرض السجل", fontSize = 10.sp)
-                                }
-                                Button(
-                                    onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        val logText = AppLogger.getAllLogsText()
-                                        clipboard?.setPrimaryClip(ClipData.newPlainText("MushafQiyam Logs", logText))
-                                        Toast.makeText(context, "تم نسخ السجلات إلى الحافظة", Toast.LENGTH_SHORT).show()
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.secondary, contentColor = colors.onSecondary),
-                                    modifier = Modifier.height(28.dp)
-                                ) {
-                                    Text("نسخ السجل", fontSize = 10.sp)
-                                }
-                                Button(
-                                    onClick = {
-                                        try {
-                                            val logsDir = File(context.cacheDir, "logs").apply { mkdirs() }
-                                            val logFile = File(logsDir, "mushaf_qiyam_logs.txt")
-                                            logFile.writeText(AppLogger.getAllLogsText(), Charsets.UTF_8)
-                                            val uri = FileProvider.getUriForFile(
-                                                context,
-                                                "${context.packageName}.fileprovider",
-                                                logFile
-                                            )
-                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_STREAM, uri)
-                                                putExtra(Intent.EXTRA_SUBJECT, "Mushaf Qiyam Logs v${MainActivity.APP_VERSION}")
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            context.startActivity(Intent.createChooser(shareIntent, "مشاركة ملف السجل"))
-                                        } catch (e: Exception) {
-                                            Toast.makeText(context, "تعذر مشاركة ملف السجل: ${e.message}", Toast.LENGTH_SHORT).show()
+                            Button(
+                                onClick = { showLogs = !showLogs },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
+                                modifier = Modifier.weight(1f).height(32.dp)
+                            ) {
+                                Text(if (showLogs) "إخفاء السجل" else "عرض السجل", fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            }
+                            Button(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    val logText = AppLogger.getAllLogsText()
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("MushafQiyam Logs", logText))
+                                    Toast.makeText(context, "تم نسخ السجلات إلى الحافظة", Toast.LENGTH_SHORT).show()
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.secondary, contentColor = colors.onSecondary),
+                                modifier = Modifier.weight(1f).height(32.dp)
+                            ) {
+                                Text("نسخ السجل", fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            }
+                            Button(
+                                onClick = {
+                                    try {
+                                        val logsDir = File(context.cacheDir, "logs").apply { mkdirs() }
+                                        val logFile = File(logsDir, "mushaf_qiyam_logs.txt")
+                                        logFile.writeText(AppLogger.getAllLogsText(), Charsets.UTF_8)
+                                        val uri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            logFile
+                                        )
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_SUBJECT, "Mushaf Qiyam Logs v${MainActivity.APP_VERSION}")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceVariant, contentColor = colors.onSurfaceVariant),
-                                    modifier = Modifier.height(28.dp)
-                                ) {
-                                    Text("مشاركة", fontSize = 10.sp)
-                                }
+                                        context.startActivity(Intent.createChooser(shareIntent, "مشاركة ملف السجل"))
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "تعذر مشاركة ملف السجل: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceVariant, contentColor = colors.onSurfaceVariant),
+                                modifier = Modifier.weight(1f).height(32.dp)
+                            ) {
+                                Text("مشاركة", fontSize = 10.sp, maxLines = 1, softWrap = false)
                             }
                         }
                         AnimatedVisibility(visible = showLogs) {
@@ -1140,6 +1132,32 @@ fun MainAppScreen(
                 updateCheckState = UpdateCheckResult.Checking
                 coroutineScope.launch {
                     updateCheckState = AppUpdateChecker.checkForUpdate(context)
+                }
+            },
+            onSwitchModelTier = { tier ->
+                val rec = audioRecognizer
+                if (rec != null && rec.isEngineInitialized) {
+                    val ok = withContext(Dispatchers.IO) { rec.switchModelTier(tier) }
+                    engineStatus = "✅ المحرك جاهز (${rec.activeModelTier.displayNameAr})"
+                    ok
+                } else {
+                    TilawaModelManager.setSelectedTier(context, tier)
+                    true
+                }
+            },
+            onDeleteFullModel = {
+                val rec = audioRecognizer
+                withContext(Dispatchers.IO) {
+                    if (rec != null && rec.isEngineInitialized && rec.activeModelTier == TilawaModelTier.FULL) {
+                        rec.switchModelTier(TilawaModelTier.LITE)
+                    }
+                    val deleted = TilawaModelManager.deleteFullModel(context)
+                    if (rec != null && rec.isEngineInitialized) {
+                        withContext(Dispatchers.Main) {
+                            engineStatus = "✅ المحرك جاهز (${rec.activeModelTier.displayNameAr})"
+                        }
+                    }
+                    deleted
                 }
             },
             onStartPrayer = { config ->
@@ -1751,14 +1769,12 @@ fun MainAppScreen(
 }
 
 private fun nextThemeMode(current: AppThemeMode): AppThemeMode = when (current) {
-    AppThemeMode.SYSTEM -> AppThemeMode.LIGHT
     AppThemeMode.LIGHT -> AppThemeMode.SEPIA
     AppThemeMode.SEPIA -> AppThemeMode.DARK
-    AppThemeMode.DARK -> AppThemeMode.SYSTEM
+    AppThemeMode.DARK -> AppThemeMode.LIGHT
 }
 
 private fun themeModeIcon(mode: AppThemeMode) = when (mode) {
-    AppThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto
     AppThemeMode.LIGHT -> Icons.Outlined.LightMode
     AppThemeMode.SEPIA -> Icons.Outlined.BrightnessMedium
     AppThemeMode.DARK -> Icons.Outlined.DarkMode

@@ -1,7 +1,6 @@
 package com.mushafqiyam.ui.theme
 
 import android.app.Activity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,25 +13,19 @@ val LocalMushafColors = staticCompositionLocalOf { LightMushafExtraColors }
 
 @Composable
 fun MushafQiyamTheme(
-    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    themeMode: AppThemeMode = AppThemeMode.LIGHT,
     content: @Composable () -> Unit
 ) {
-    val systemDark = isSystemInDarkTheme()
-    val effectiveMode = when (themeMode) {
-        AppThemeMode.SYSTEM -> if (systemDark) AppThemeMode.DARK else AppThemeMode.LIGHT
-        else -> themeMode
-    }
-
-    val isDark = effectiveMode == AppThemeMode.DARK
-    val colorScheme = when (effectiveMode) {
+    val isDark = themeMode == AppThemeMode.DARK
+    val colorScheme = when (themeMode) {
         AppThemeMode.DARK -> DarkOliveColorScheme
         AppThemeMode.SEPIA -> SepiaOliveColorScheme
-        else -> LightOliveColorScheme
+        AppThemeMode.LIGHT -> LightOliveColorScheme
     }
-    val extraColors = when (effectiveMode) {
+    val extraColors = when (themeMode) {
         AppThemeMode.DARK -> DarkMushafExtraColors
         AppThemeMode.SEPIA -> SepiaMushafExtraColors
-        else -> LightMushafExtraColors
+        AppThemeMode.LIGHT -> LightMushafExtraColors
     }
 
     val view = LocalView.current

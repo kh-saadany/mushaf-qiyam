@@ -368,6 +368,12 @@ private fun SpeechModelUpgradeCard(
     var isErrorStatus by remember { mutableStateOf(false) }
     val cancelFlag = remember { AtomicBoolean(false) }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            cancelFlag.set(true)
+        }
+    }
+
     val badgeColor = when (capability.recommendation) {
         UpgradeRecommendation.RECOMMENDED -> colors.primary
         UpgradeRecommendation.COMPATIBLE -> colors.secondary

@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MushafQiyam"
-        const val APP_VERSION = "0.8.0.1"
+        const val APP_VERSION = "0.8.0.2"
 
         @Volatile
         private var sharedAudioRecognizer: AudioRecognizer? = null
@@ -176,7 +176,6 @@ fun MainAppScreen(
     var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Welcome) }
     var readerTarget by remember { mutableStateOf<ReaderTarget>(ReaderTarget.Discovery) }
     var isInitializingReaderEngine by remember { mutableStateOf(false) }
-    var initStepText by remember { mutableStateOf("جاري تهيئة المصحف ومحرك الصوت...") }
     var audioRecognizer: AudioRecognizer? by remember { mutableStateOf(null) }
 
     // Persistent Recitation Bookmark: load from SharedPreferences
@@ -229,6 +228,44 @@ fun MainAppScreen(
 
     // Smart Prayer Session Manager State
     val prayerManager = remember { PrayerSessionManager() }
+    var savedPrayerConfig by remember {
+        val r1TypeName = prefs.getString("prayer_r1_type", RakahPlanType.CONTINUE_PREVIOUS.name)
+        val r2TypeName = prefs.getString("prayer_r2_type", RakahPlanType.CONTINUE_PREVIOUS.name)
+        val r1Type = runCatching { RakahPlanType.valueOf(r1TypeName ?: "") }.getOrDefault(RakahPlanType.CONTINUE_PREVIOUS)
+        val r2Type = runCatching { RakahPlanType.valueOf(r2TypeName ?: "") }.getOrDefault(RakahPlanType.CONTINUE_PREVIOUS)
+        val r1Surah = prefs.getInt("prayer_r1_surah", savedBookmark.second).coerceIn(1, 114)
+        val r1Ayah = prefs.getInt("prayer_r1_ayah", savedBookmark.third).coerceAtLeast(1)
+        val r2Surah = prefs.getInt("prayer_r2_surah", 2).coerceIn(1, 114)
+        val r2Ayah = prefs.getInt("prayer_r2_ayah", 1).coerceAtLeast(1)
+        mutableStateOf(
+            PrayerSessionConfig(
+                totalRakahs = 2,
+                isQiyamMode = true,
+                plans = listOf(
+                    RakahPlan(r1Type, r1Surah, r1Ayah),
+                    RakahPlan(r2Type, r2Surah, r2Ayah)
+                )
+            )
+        )
+    }
+    val savePrayerConfig: (PrayerSessionConfig) -> Unit = { config ->
+        val p1 = config.plans.getOrNull(0) ?: RakahPlan(RakahPlanType.CONTINUE_PREVIOUS)
+        val p2 = config.plans.getOrNull(1) ?: RakahPlan(RakahPlanType.CONTINUE_PREVIOUS)
+        val normalized = PrayerSessionConfig(
+            totalRakahs = 2,
+            isQiyamMode = true,
+            plans = listOf(p1, p2)
+        )
+        savedPrayerConfig = normalized
+        prefs.edit()
+            .putString("prayer_r1_type", p1.planType.name)
+            .putInt("prayer_r1_surah", p1.targetSurah)
+            .putInt("prayer_r1_ayah", p1.targetAyah)
+            .putString("prayer_r2_type", p2.planType.name)
+            .putInt("prayer_r2_surah", p2.targetSurah)
+            .putInt("prayer_r2_ayah", p2.targetAyah)
+            .apply()
+    }
     var prayerBannerText by remember { mutableStateOf<String?>(null) }
     var showPrayerSetupDialog by remember { mutableStateOf(false) }
     var showQiyamNextPairDialog by remember { mutableStateOf(false) }
@@ -328,25 +365,19 @@ fun MainAppScreen(
         val needsInit = !MushafPageRepository.isReaderAssetsInitialized || !(audioRecognizer?.isEngineInitialized == true)
         if (needsInit) {
             isInitializingReaderEngine = true
-            initStepText = "جاري تهيئة المصحف ومحرك الصوت..."
         }
         try {
             withContext(Dispatchers.IO) {
                 if (!MushafPageRepository.isReaderAssetsInitialized) {
                     MushafPageRepository.initReaderAssets(context) { progressMsg ->
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            initStepText = progressMsg
-                        }
                         engineStatus = progressMsg
                     }
                 }
                 if (!QuranVocabularyFilter.isInitialized) {
-                    withContext(Dispatchers.Main) { initStepText = "⏳ جاري بناء الفهرس العكسي لكامل المصحف (6,236 آية)..." }
                     engineStatus = "⏳ جاري بناء الفهرس العكسي لكامل المصحف (6,236 آية)..."
                     QuranVocabularyFilter.initializeFullMushaf(MushafPageRepository.getAllVerses())
                 }
                 if (!(audioRecognizer?.isEngineInitialized == true)) {
-                    withContext(Dispatchers.Main) { initStepText = "⏳ جاري تهيئة محرك Tilawa v3 الفونيمي..." }
                     engineStatus = "⏳ جاري تهيئة محرك Tilawa v3 الفونيمي..."
                     audioRecognizer?.initEngine("tilawa_v3_model")
                 }
@@ -1049,13 +1080,31 @@ fun MainAppScreen(
         )
     }
 
+    val launchPrayerSession: (PrayerSessionConfig) -> Unit = { config ->
+        readerTarget = ReaderTarget.Prayer
+        currentScreen = AppScreen.Reading
+        val action = prayerManager.startPrayerSession(config, savedBookmark)
+        executePrayerAction(action)
+        if (!hasMicPermission) {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else if (!isListening) {
+            val started = audioRecognizer?.startListening() == true
+            isListening = started
+        }
+    }
+
     if (showPrayerSetupDialog) {
         PrayerSetupDialog(
             savedBookmark = savedBookmark,
+            initialConfig = savedPrayerConfig,
             appVersion = MainActivity.APP_VERSION,
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
             onDismiss = { showPrayerSetupDialog = false },
+            onSaveOnly = { config ->
+                savePrayerConfig(config)
+                showPrayerSetupDialog = false
+            },
             onCheckForUpdate = {
                 updateCheckState = UpdateCheckResult.Checking
                 coroutineScope.launch {
@@ -1063,17 +1112,9 @@ fun MainAppScreen(
                 }
             },
             onStartPrayer = { config ->
+                savePrayerConfig(config)
                 showPrayerSetupDialog = false
-                readerTarget = ReaderTarget.Prayer
-                currentScreen = AppScreen.Reading
-                val action = prayerManager.startPrayerSession(config, savedBookmark)
-                executePrayerAction(action)
-                if (!hasMicPermission) {
-                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                } else if (!isListening) {
-                    val started = audioRecognizer?.startListening() == true
-                    isListening = started
-                }
+                launchPrayerSession(config)
             }
         )
     }
@@ -1142,13 +1183,6 @@ fun MainAppScreen(
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = initStepText,
-                        fontSize = 13.sp,
-                        color = colors.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
         }
@@ -1169,6 +1203,9 @@ fun MainAppScreen(
                     if (!hasMicPermission) {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
+                },
+                onStartPrayer = {
+                    launchPrayerSession(savedPrayerConfig)
                 },
                 onOpenSettings = {
                     showPrayerSetupDialog = true

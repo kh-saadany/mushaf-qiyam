@@ -22,8 +22,13 @@ data class LogEntry(
  */
 object AppLogger {
 
+    internal const val MAX_UI_ENTRIES = 150
+    internal const val MAX_COPY_ENTRIES = 1500
+
     private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = _logs.asStateFlow()
+
+    private val copyBuffer = ArrayDeque<LogEntry>(MAX_COPY_ENTRIES)
 
     private val dateFormat = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat {
@@ -35,8 +40,13 @@ object AppLogger {
         val timestamp = dateFormat.get()?.format(Date()) ?: ""
         val entry = LogEntry(timestamp, level, tag, message, throwable)
         synchronized(this) {
+            if (copyBuffer.size >= MAX_COPY_ENTRIES) {
+                copyBuffer.removeFirst()
+            }
+            copyBuffer.addLast(entry)
+
             val currentList = _logs.value.toMutableList()
-            if (currentList.size >= 100) {
+            if (currentList.size >= MAX_UI_ENTRIES) {
                 currentList.removeAt(0)
             }
             currentList.add(entry)
@@ -68,12 +78,14 @@ object AppLogger {
 
     fun clear() {
         synchronized(this) {
+            copyBuffer.clear()
             _logs.value = emptyList()
         }
     }
 
     fun getAllLogsText(): String {
-        return _logs.value.joinToString("\n") { entry ->
+        val snapshot = synchronized(this) { copyBuffer.toList() }
+        return snapshot.joinToString("\n") { entry ->
             "[${entry.timestamp}] [${entry.level}] ${entry.tag}: ${entry.message}"
         }
     }

@@ -37,25 +37,57 @@ import com.mushafqiyam.ui.theme.AppThemeMode
 @Composable
 fun PrayerSetupDialog(
     savedBookmark: Triple<Int, Int, Int>?, // (page, surah, ayah)
+    initialConfig: PrayerSessionConfig = PrayerSessionConfig(totalRakahs = 2, isQiyamMode = true),
     appVersion: String = MainActivity.APP_VERSION,
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeModeChange: (AppThemeMode) -> Unit = {},
     onDismiss: () -> Unit,
+    onSaveOnly: ((PrayerSessionConfig) -> Unit)? = null,
     onCheckForUpdate: () -> Unit = {},
     onStartPrayer: (PrayerSessionConfig) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    var isQiyamMode by remember { mutableStateOf(true) }
-    var totalRakahs by remember { mutableIntStateOf(2) }
 
-    // Plans for rakahs 1 and 2
-    var r1Type by remember { mutableStateOf(RakahPlanType.CONTINUE_PREVIOUS) }
-    var r1Surah by remember { mutableIntStateOf(savedBookmark?.second ?: 2) }
-    var r1Ayah by remember { mutableIntStateOf(savedBookmark?.third ?: 1) }
+    val initialR1 = initialConfig.plans.getOrNull(0) ?: RakahPlan(RakahPlanType.CONTINUE_PREVIOUS)
+    val initialR2 = initialConfig.plans.getOrNull(1) ?: RakahPlan(RakahPlanType.CONTINUE_PREVIOUS)
 
-    var r2Type by remember { mutableStateOf(RakahPlanType.CONTINUE_PREVIOUS) }
-    var r2Surah by remember { mutableIntStateOf(2) }
-    var r2Ayah by remember { mutableIntStateOf(1) }
+    // Plans for rakahs 1 and 2 (Prayer mode always operates as continuous 2x2 Qiyam)
+    var r1Type by remember(initialConfig) { mutableStateOf(initialR1.planType) }
+    var r1Surah by remember(initialConfig) {
+        mutableIntStateOf(
+            if (initialR1.planType == RakahPlanType.CUSTOM_SURAH_AYAH) initialR1.targetSurah
+            else (savedBookmark?.second ?: 2)
+        )
+    }
+    var r1Ayah by remember(initialConfig) {
+        mutableIntStateOf(
+            if (initialR1.planType == RakahPlanType.CUSTOM_SURAH_AYAH) initialR1.targetAyah
+            else (savedBookmark?.third ?: 1)
+        )
+    }
+
+    var r2Type by remember(initialConfig) { mutableStateOf(initialR2.planType) }
+    var r2Surah by remember(initialConfig) {
+        mutableIntStateOf(
+            if (initialR2.planType == RakahPlanType.CUSTOM_SURAH_AYAH) initialR2.targetSurah else 2
+        )
+    }
+    var r2Ayah by remember(initialConfig) {
+        mutableIntStateOf(
+            if (initialR2.planType == RakahPlanType.CUSTOM_SURAH_AYAH) initialR2.targetAyah else 1
+        )
+    }
+
+    val buildConfig: () -> PrayerSessionConfig = {
+        PrayerSessionConfig(
+            totalRakahs = 2,
+            isQiyamMode = true,
+            plans = listOf(
+                RakahPlan(r1Type, r1Surah, r1Ayah),
+                RakahPlan(r2Type, r2Surah, r2Ayah)
+            )
+        )
+    }
 
     val allSurahs = remember { MushafPageRepository.getSurahList() }
 
@@ -93,7 +125,7 @@ fun PrayerSetupDialog(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = "اضبط المظهر ووضع الصلاة وخطة التلاوة بعد سورة الفاتحة",
+                        text = "اضبط المظهر وخطة التلاوة بعد سورة الفاتحة",
                         fontSize = 13.sp,
                         color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -154,111 +186,11 @@ fun PrayerSetupDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // 1. Selector for Prayer Mode & Number of Rak'ahs
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(88.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // صندوق "عدد الركعات" (weight 1.3f)
-                        Column(
-                            modifier = Modifier
-                                .weight(1.3f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, colors.outline, RoundedCornerShape(12.dp))
-                                .background(colors.surfaceVariant)
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "عدد الركعات",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.onSurface,
-                                textAlign = TextAlign.Center
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                listOf(1, 2, 3, 4).forEach { count ->
-                                    val isSelected = (!isQiyamMode && totalRakahs == count)
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(36.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isSelected) colors.primary else colors.surface)
-                                            .clickable {
-                                                isQiyamMode = false
-                                                totalRakahs = count
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "$count",
-                                            fontSize = 14.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) colors.onPrimary else colors.onSurface,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // صندوق "قيام الليل" (weight 1f)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(
-                                    1.dp,
-                                    if (isQiyamMode) colors.primary else colors.outline,
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .background(if (isQiyamMode) colors.primary else colors.surfaceVariant)
-                                .clickable {
-                                    isQiyamMode = true
-                                    totalRakahs = 2
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = "قيام الليل",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isQiyamMode) colors.onPrimary else colors.onSurface,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "ركعتان - ركعتان",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (isQiyamMode) colors.onPrimary.copy(alpha = 0.9f) else colors.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // 2. Rak'ah Recitation Plans
+                    // Rak'ah Recitation Plans (Prayer mode always continues 2x2 Qiyam automatically)
                     Text(
-                        text = "خطة التلاوة لكل ركعة:",
+                        text = "في وضع الصلاة:",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
@@ -281,21 +213,19 @@ fun PrayerSetupDialog(
                         allSurahs = allSurahs
                     )
 
-                    if (isQiyamMode || totalRakahs >= 2) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        RakahPlanCard(
-                            rakahIndex = 2,
-                            isFirstRakah = false,
-                            selectedType = r2Type,
-                            onTypeChange = { r2Type = it },
-                            surahNumber = r2Surah,
-                            onSurahChange = { r2Surah = it; r2Ayah = 1 },
-                            ayahNumber = r2Ayah,
-                            onAyahChange = { r2Ayah = it },
-                            savedBookmark = savedBookmark,
-                            allSurahs = allSurahs
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    RakahPlanCard(
+                        rakahIndex = 2,
+                        isFirstRakah = false,
+                        selectedType = r2Type,
+                        onTypeChange = { r2Type = it },
+                        surahNumber = r2Surah,
+                        onSurahChange = { r2Surah = it; r2Ayah = 1 },
+                        ayahNumber = r2Ayah,
+                        onAyahChange = { r2Ayah = it },
+                        savedBookmark = savedBookmark,
+                        allSurahs = allSurahs
+                    )
 
                     Spacer(modifier = Modifier.height(24.dp))
 
@@ -305,31 +235,29 @@ fun PrayerSetupDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
-                            onClick = onDismiss,
+                            onClick = {
+                                if (onSaveOnly != null) {
+                                    onSaveOnly(buildConfig())
+                                } else {
+                                    onDismiss()
+                                }
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp),
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, colors.outline)
                         ) {
-                            Text("إلغاء", fontSize = 15.sp, color = colors.onSurfaceVariant)
+                            Text(
+                                text = if (onSaveOnly != null) "حفظ" else "إلغاء",
+                                fontSize = 15.sp,
+                                color = colors.onSurface
+                            )
                         }
 
                         Button(
                             onClick = {
-                                val plansList = mutableListOf<RakahPlan>()
-                                plansList.add(RakahPlan(r1Type, r1Surah, r1Ayah))
-                                if (isQiyamMode || totalRakahs >= 2) {
-                                    plansList.add(RakahPlan(r2Type, r2Surah, r2Ayah))
-                                }
-
-                                onStartPrayer(
-                                    PrayerSessionConfig(
-                                        totalRakahs = if (isQiyamMode) 2 else totalRakahs,
-                                        isQiyamMode = isQiyamMode,
-                                        plans = plansList
-                                    )
-                                )
+                                onStartPrayer(buildConfig())
                             },
                             modifier = Modifier
                                 .weight(1.5f)

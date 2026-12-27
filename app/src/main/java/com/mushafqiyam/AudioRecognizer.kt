@@ -424,7 +424,7 @@ class AudioRecognizer(
                             diagRmsSum += rms.toDouble()
                             diagRmsChunks++
                             val now = System.currentTimeMillis()
-                            if (rms > 0.002f) {
+                            if (rms > 0.0025f) {
                                 lastSpeechTimestampMs = now
                                 streamClearedForSilence = false
                             }
@@ -486,6 +486,8 @@ class AudioRecognizer(
 
         try { captureThread?.join(500) } catch (_: Throwable) {}
         try { inferenceThread?.join(500) } catch (_: Throwable) {}
+        pendingPartialRef.set(null)
+        mainHandler.removeCallbacks(partialDispatchRunnable)
 
         try {
             audioRecord?.apply {

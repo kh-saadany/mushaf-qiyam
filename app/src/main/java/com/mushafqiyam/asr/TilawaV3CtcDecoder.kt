@@ -19,7 +19,7 @@ class TilawaV3CtcDecoder(
         const val OUTPUT_FRAMES = 8
         const val AUX_FRAMES = 16
         const val SPEECH_STATE_CLASSES = 3
-        const val ENDPOINT_SILENCE_CHUNKS = 4 // ~1.28 s (4 * 320 ms)
+        const val ENDPOINT_SILENCE_CHUNKS = 6 // ~1.92 s (6 * 320 ms) to preserve 4-6 count madds
         const val MAX_RAW_UTTERANCE_CHARS = 240
         const val NON_SPEECH_SUPPRESS_ABOVE = 0.65f
         private const val TRIM_KEEP_CHARS = 160

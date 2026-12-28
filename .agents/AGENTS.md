@@ -1,5 +1,6 @@
 
 - When committing changes to the Mushaf Qiyam project, you MUST ask the user if they want to build a [full] version, a [lite] version, or [both]. Add the chosen keyword to the git commit message (e.g. `git commit -m "[lite] fixed bugs"`).
+- **تذكير مؤقت للنسخة الكاملة القادمة (`[full]`):** في المرة القادمة التي يطلب فيها المستخدم إنتاج نسخة `[full]`، يجب تذكيره قبل البدء بتطبيق التعديل المؤجل في `ROADMAP.md` (جعل المحرك الصوتي الأقوى هو الخيار الافتراضي المدمج، وعكس خيار الإعدادات ليصبح التحميل الاختياري للمحرك الأخف للأجهزة محدودة الموارد) — ثم إزالة هذا التذكير بعد تنفيذه.
 - BEFORE committing, you MUST increment the version number in both `package.json` and `App.js` (the `APP_VERSION` variable) based on the user's choice:
   - If building a `[full]` version: Increment the MINOR version by 1 (e.g., `1.0.0` -> `1.1.0`).
   - If building a `[lite]` version: Increment the PATCH version by 1 (e.g., `1.0.0` -> `1.0.1`).
@@ -19,9 +20,10 @@
 4. عدم الشروع في التنفيذ إلا بعد الحصول على موافقة صريحة من المستخدم على هذا التحليل النقدي.
 
 ## Communication Style (نمط التواصل)
+- **Executive / Non-Programmer Level (المستوى التنفيذي):** المستخدم ليس مبرمجاً متخصصاً؛ يجب تجنب المصطلحات البرمجية والتقنية المتخصصة، ومناقشة الأفكار والقرارات والمفاضلات دائماً على المستوى التنفيذي العملي (الأثر على المستخدم، الدقة، السرعة، حجم التطبيق، استهلاك البطارية، وتوافق الأجهزة) بلغة عربية واضحة ومباشرة.
 - **Objectivity & Professionalism:** Be strictly objective and professional. Do not use exaggerated praise, flattery, or excessive compliments (e.g., avoid words like عبقري, مبهر, رائع).
 - **Critical Thinking:** Prioritize identifying flaws, edge cases, and architectural mistakes in the user's suggestions over blindly agreeing or expressing admiration.
-- **Directness:** Keep responses concise, direct, and focused purely on engineering facts and actionable steps. No unnecessary emojis.
+- **Directness:** Keep responses concise, direct, and focused purely on practical facts and actionable steps. No unnecessary emojis.
 
 ## أمر تحديث معلومات آرجون ("تحديث معلومات آرجون")
 - يتم استدعاء هذا الإجراء **يدوياً فقط** عندما يكتب المستخدم عبارة **"تحديث معلومات آرجون"** (وليس بشكل تلقائي):

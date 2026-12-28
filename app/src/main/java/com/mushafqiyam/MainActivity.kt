@@ -71,7 +71,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.mushafqiyam.asr.TilawaModelManager
 import com.mushafqiyam.asr.TilawaModelTier
 import com.mushafqiyam.ui.UpdateCheckerDialog
@@ -90,15 +92,24 @@ sealed class ReaderTarget {
     data object Prayer : ReaderTarget()
 }
 
+data class LiveSystemInsets(
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0
+)
+
 class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MushafQiyam"
-        const val APP_VERSION = "0.8.1.2"
+        const val APP_VERSION = "0.8.1.3"
 
         @Volatile
         private var sharedAudioRecognizer: AudioRecognizer? = null
     }
+
+    private var liveSystemInsets by mutableStateOf(LiveSystemInsets())
 
     private fun getOrCreateAudioRecognizer(): AudioRecognizer {
         var recognizer = sharedAudioRecognizer
@@ -114,7 +125,11 @@ class MainActivity : ComponentActivity() {
         CrashHandler.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         try {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
+            // Do NOT force setDecorFitsSystemWindows(false) on Android 7-14 so the OS keeps
+            // the window outside the 3-button nav bar in portrait & landscape automatically.
+            // On Android 15+ (where edge-to-edge is enforced by the OS), the listener on
+            // android.R.id.content below supplies exact live left/top/right/bottom insets
+            // on every rotation (even with android:configChanges).
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = true
                 isAppearanceLightNavigationBars = true
@@ -140,10 +155,29 @@ class MainActivity : ComponentActivity() {
                         onThemeModeChange = { newMode ->
                             themeMode = newMode
                             ThemePreferences.saveThemeMode(this@MainActivity, newMode)
-                        }
+                        },
+                        liveSystemInsets = liveSystemInsets
                     )
                 }
             }
+        }
+
+        findViewById<android.view.View>(android.R.id.content)?.let { contentView ->
+            ViewCompat.setOnApplyWindowInsetsListener(contentView) { _, insets ->
+                val bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                liveSystemInsets = LiveSystemInsets(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+            ViewCompat.requestApplyInsets(contentView)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        findViewById<android.view.View>(android.R.id.content)?.let { contentView ->
+            contentView.post { ViewCompat.requestApplyInsets(contentView) }
         }
     }
 
@@ -170,7 +204,8 @@ class MainActivity : ComponentActivity() {
 fun MainAppScreen(
     getAudioRecognizer: () -> AudioRecognizer,
     themeMode: AppThemeMode = AppThemeMode.LIGHT,
-    onThemeModeChange: (AppThemeMode) -> Unit = {}
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
+    liveSystemInsets: LiveSystemInsets = LiveSystemInsets()
 ) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
@@ -1338,11 +1373,24 @@ fun MainAppScreen(
             val colors = MaterialTheme.colorScheme
             val extra = LocalMushafColors.current
             val density = LocalDensity.current
-            val systemNavBottomDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-            val guaranteedBottomPadding = maxOf(systemNavBottomDp, 48.dp)
+            val composeSafe = WindowInsets.safeDrawing
+            val insetLeftDp = with(density) {
+                maxOf(liveSystemInsets.left, composeSafe.getLeft(this, LayoutDirection.Ltr)).toDp()
+            }
+            val insetTopDp = with(density) {
+                maxOf(liveSystemInsets.top, composeSafe.getTop(this)).toDp()
+            }
+            val insetRightDp = with(density) {
+                maxOf(liveSystemInsets.right, composeSafe.getRight(this, LayoutDirection.Ltr)).toDp()
+            }
+            val insetBottomDp = with(density) {
+                maxOf(liveSystemInsets.bottom, composeSafe.getBottom(this)).toDp()
+            }
+            val guaranteedBottomPadding = maxOf(insetBottomDp, 48.dp)
 
             // Force LTR at the outer Row so the landscape navigation rail always stays on the RIGHT hand side
             // even on Arabic RTL locales (child bars/headers/rail contents explicitly declare LayoutDirection.Rtl).
+            // Because LayoutDirection is Ltr here, start == physical LEFT and end == physical RIGHT.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 modifier = Modifier
@@ -1350,9 +1398,18 @@ fun MainAppScreen(
                     .background(colors.background)
                     .then(
                         if (isLandscape) {
-                            Modifier.safeDrawingPadding()
+                            Modifier.padding(
+                                start = insetLeftDp,
+                                top = insetTopDp,
+                                end = insetRightDp,
+                                bottom = insetBottomDp
+                            )
                         } else {
-                            Modifier.statusBarsPadding().displayCutoutPadding()
+                            Modifier.padding(
+                                start = insetLeftDp,
+                                top = insetTopDp,
+                                end = insetRightDp
+                            )
                         }
                     )
             ) {

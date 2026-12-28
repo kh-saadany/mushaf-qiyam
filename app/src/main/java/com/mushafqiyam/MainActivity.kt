@@ -38,8 +38,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.outlined.AutoStories
@@ -61,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -95,7 +94,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MushafQiyam"
-        const val APP_VERSION = "0.8.1.1"
+        const val APP_VERSION = "0.8.1.2"
 
         @Volatile
         private var sharedAudioRecognizer: AudioRecognizer? = null
@@ -115,6 +114,7 @@ class MainActivity : ComponentActivity() {
         CrashHandler.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         try {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = true
                 isAppearanceLightNavigationBars = true
@@ -1268,195 +1268,94 @@ fun MainAppScreen(
             )
         }
         AppScreen.Bookmarks -> {
-            BookmarksScreen(
-                savedBookmark = savedBookmark,
-                onNavigateBack = { currentScreen = AppScreen.Welcome },
-                onContinueRecitation = {
-                    readerTarget = ReaderTarget.SpecificVerse(savedBookmark.first, savedBookmark.second, savedBookmark.third)
-                    currentScreen = AppScreen.Reading
-                    if (!hasMicPermission) {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+                BookmarksScreen(
+                    savedBookmark = savedBookmark,
+                    onNavigateBack = { currentScreen = AppScreen.Welcome },
+                    onContinueRecitation = {
+                        readerTarget = ReaderTarget.SpecificVerse(savedBookmark.first, savedBookmark.second, savedBookmark.third)
+                        currentScreen = AppScreen.Reading
+                        if (!hasMicPermission) {
+                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    onSelectBookmark = { page, surah, ayah ->
+                        readerTarget = ReaderTarget.SpecificVerse(page, surah, ayah)
+                        currentScreen = AppScreen.Reading
+                        if (!hasMicPermission) {
+                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
                     }
-                },
-                onSelectBookmark = { page, surah, ayah ->
-                    readerTarget = ReaderTarget.SpecificVerse(page, surah, ayah)
-                    currentScreen = AppScreen.Reading
-                    if (!hasMicPermission) {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                }
-            )
+                )
+            }
         }
         AppScreen.Search -> {
-            SearchScreen(
-                onNavigateBack = {
-                    if (isVoiceSearching) {
+            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+                SearchScreen(
+                    onNavigateBack = {
+                        if (isVoiceSearching) {
+                            audioRecognizer?.stopListening()
+                            isVoiceSearching = false
+                        }
+                        currentScreen = AppScreen.Welcome
+                    },
+                    onSelectVerse = { page, surah, ayah ->
+                        if (isVoiceSearching) {
+                            audioRecognizer?.stopListening()
+                            isVoiceSearching = false
+                        }
+                        readerTarget = ReaderTarget.SpecificVerse(page, surah, ayah)
+                        currentScreen = AppScreen.Reading
+                        if (!hasMicPermission) {
+                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    isVoiceListening = isVoiceSearching,
+                    voiceStreamingText = voiceSearchText,
+                    onStartVoiceListening = {
+                        if (!hasMicPermission) {
+                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            voiceSearchText = ""
+                            lastVoiceSpeechTimeMs = System.currentTimeMillis()
+                            val started = audioRecognizer?.startListening() == true
+                            isVoiceSearching = started
+                        }
+                    },
+                    onStopVoiceListening = {
                         audioRecognizer?.stopListening()
                         isVoiceSearching = false
                     }
-                    currentScreen = AppScreen.Welcome
-                },
-                onSelectVerse = { page, surah, ayah ->
-                    if (isVoiceSearching) {
-                        audioRecognizer?.stopListening()
-                        isVoiceSearching = false
-                    }
-                    readerTarget = ReaderTarget.SpecificVerse(page, surah, ayah)
-                    currentScreen = AppScreen.Reading
-                    if (!hasMicPermission) {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                },
-                isVoiceListening = isVoiceSearching,
-                voiceStreamingText = voiceSearchText,
-                onStartVoiceListening = {
-                    if (!hasMicPermission) {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    } else {
-                        voiceSearchText = ""
-                        lastVoiceSpeechTimeMs = System.currentTimeMillis()
-                        val started = audioRecognizer?.startListening() == true
-                        isVoiceSearching = started
-                    }
-                },
-                onStopVoiceListening = {
-                    audioRecognizer?.stopListening()
-                    isVoiceSearching = false
-                }
-            )
+                )
+            }
         }
         AppScreen.Reading, AppScreen.Settings -> {
             val configuration = LocalConfiguration.current
             val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val isTablet = configuration.smallestScreenWidthDp >= 600
+            val effectiveScrollMode = isScrollMode || (isLandscape && !isTablet)
+            val isTwoPageSpread = !effectiveScrollMode && isLandscape && isTablet
             val colors = MaterialTheme.colorScheme
             val extra = LocalMushafColors.current
+            val density = LocalDensity.current
+            val systemNavBottomDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+            val guaranteedBottomPadding = maxOf(systemNavBottomDp, 48.dp)
 
-            Row(modifier = Modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
-        if (isLandscape) {
-            // Left Navigation Rail
-            Surface(
-                color = extra.chromeBackground,
-                modifier = Modifier.fillMaxHeight().width(68.dp)
-            ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Column(
-                        modifier = Modifier.fillMaxHeight().padding(vertical = 10.dp, horizontal = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        IconButton(onClick = {
-                            if (prayerManager.appMode == AppMode.FREE_READING) {
-                                if (hasRecitedAnyVerse && activeWordProgress >= 0.65f) {
-                                    saveNextVerseAsBookmark(activeSurah, activeAyah)
-                                } else {
-                                    saveBookmark(currentPage, activeSurah, activeAyah)
-                                }
-                            } else {
-                                prayerManager.exitPrayerMode()
-                                prayerBannerText = null
-                            }
-                            audioRecognizer?.stopListening()
-                            isListening = false
-                            currentScreen = AppScreen.Welcome
-                        }) {
-                            Icon(Icons.Default.Close, "العودة للرئيسية", tint = colors.onSurface)
-                        }
-
-                        IconButton(onClick = {
-                            onThemeModeChange(nextThemeMode(themeMode))
-                        }) {
-                            Icon(themeModeIcon(themeMode), "تبديل المظهر", tint = colors.secondary)
-                        }
-
-                        IconButton(onClick = {
-                            coroutineScope.launch {
-                                val record = BookmarkRepository.addOrUpdateBookmark(context, currentPage, activeSurah, activeAyah)
-                                Toast.makeText(context, "تم حفظ المرجعية: ${record.surahName} — آية ${record.ayah}", Toast.LENGTH_SHORT).show()
-                            }
-                        }) {
-                            Icon(Icons.Outlined.BookmarkAdd, "حفظ مرجعية", tint = colors.onSurface)
-                        }
-
-                        IconButton(onClick = {
-                            if (isListening) {
-                                audioRecognizer?.stopListening()
-                                isListening = false
-                            }
-                            showPrayerSetupDialog = true
-                        }) {
-                            Icon(Icons.Outlined.Settings, "الإعدادات", tint = colors.onSurface)
-                        }
-
-                        IconButton(onClick = { isScrollMode = !isScrollMode }) {
-                            Icon(if (isScrollMode) Icons.Outlined.FormatLineSpacing else Icons.Outlined.AutoStories, "وضع القراءة", tint = colors.onSurface)
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            IconButton(onClick = { if (currentPage < 604) currentPage++ }) {
-                                Icon(Icons.Default.ChevronRight, "التالي", tint = colors.onSurface)
-                            }
-
-                            IconButton(
-                                onClick = { showJumpDialog = true },
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            ) {
-                                Icon(Icons.Outlined.MenuBook, contentDescription = "السور", tint = colors.primary)
-                            }
-
-                            IconButton(onClick = { if (currentPage > 1) currentPage-- }) {
-                                Icon(Icons.Default.ChevronLeft, "السابق", tint = colors.onSurface)
-                            }
-                        }
-
-                        if (!hasMicPermission) {
-                            IconButton(
-                                onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.surfaceVariant)
-                            ) {
-                                Icon(Icons.Outlined.MicNone, "صلاحية الميكروفون", tint = colors.onSurfaceVariant)
-                            }
-                        } else {
-                            IconButton(
-                                onClick = {
-                                    if (isListening) {
-                                        audioRecognizer?.stopListening()
-                                        isListening = false
-                                    } else {
-                                        if (!isDiscoveryMode) {
-                                            QuranVocabularyFilter.resetPointerToSurahAyah(activeSurah, activeAyah)
-                                        } else {
-                                            QuranVocabularyFilter.enterDiscoveryMode("Start Listening")
-                                        }
-                                        val started = audioRecognizer?.startListening() == true
-                                        isListening = started
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isListening) colors.primary else colors.surfaceVariant)
-                            ) {
-                                Icon(
-                                    if (isListening) Icons.Default.GraphicEq else Icons.Outlined.MicNone,
-                                    "استماع",
-                                    tint = if (isListening) colors.onPrimary else colors.primary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            Box(
+            // Force LTR at the outer Row so the landscape navigation rail always stays on the RIGHT hand side
+            // even on Arabic RTL locales (child bars/headers/rail contents explicitly declare LayoutDirection.Rtl).
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
                 modifier = Modifier
-                    .fillMaxHeight()
-                    .width(1.dp)
-                    .background(extra.chromeBorder)
-            )
-        }
-
+                    .fillMaxSize()
+                    .background(colors.background)
+                    .then(
+                        if (isLandscape) {
+                            Modifier.safeDrawingPadding()
+                        } else {
+                            Modifier.statusBarsPadding().displayCutoutPadding()
+                        }
+                    )
+            ) {
         Column(
             modifier = Modifier.fillMaxHeight().weight(1f)
         ) {
@@ -1474,49 +1373,6 @@ fun MainAppScreen(
                             .fillMaxWidth(fraction = audioLevel.coerceIn(0.05f, 1.0f))
                             .background(extra.listeningWaveAccent)
                     )
-                }
-            }
-
-            // Prayer Session Top Announcement Banner
-            if (prayerManager.appMode == AppMode.PRAYER && !prayerBannerText.isNullOrBlank()) {
-                Surface(
-                    color = colors.surfaceVariant,
-                    border = BorderStroke(1.dp, colors.outline),
-                    shape = RoundedCornerShape(0.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = prayerBannerText ?: "",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.primary,
-                                modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.Center
-                            )
-                            IconButton(
-                                onClick = {
-                                    prayerManager.exitPrayerMode()
-                                    prayerBannerText = null
-                                },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "إنهاء وضع الصلاة",
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
@@ -1595,7 +1451,8 @@ fun MainAppScreen(
                     activeAyah = activeAyah,
                     wordProgress = activeWordProgress,
                     activeLineNumber = activeLineNumber,
-                    isScrollMode = isScrollMode,
+                    isScrollMode = effectiveScrollMode,
+                    isTwoPageSpread = isTwoPageSpread,
                     isPrayerMode = (prayerManager.appMode == AppMode.PRAYER),
                     plannedTargetVerse = plannedTargetVerse,
                     onPageChanged = { newPage ->
@@ -1705,20 +1562,6 @@ fun MainAppScreen(
                                     Icon(if (isScrollMode) Icons.Outlined.FormatLineSpacing else Icons.Outlined.AutoStories, "وضع القراءة", tint = colors.onSurface)
                                 }
 
-                                IconButton(
-                                    onClick = { if (currentPage < 604) currentPage++ },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(Icons.Default.ChevronRight, "التالي", tint = colors.onSurface)
-                                }
-
-                                IconButton(
-                                    onClick = { if (currentPage > 1) currentPage-- },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(Icons.Default.ChevronLeft, "السابق", tint = colors.onSurface)
-                                }
-
                                 if (!hasMicPermission) {
                                     IconButton(
                                         onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
@@ -1759,9 +1602,148 @@ fun MainAppScreen(
                                 }
                             }
                         }
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(guaranteedBottomPadding)
+                        )
                     }
                 }
             }
+        }
+
+        if (isLandscape) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(1.dp)
+                    .background(extra.chromeBorder)
+            )
+            // Right Navigation Rail (closer to the user's right hand in landscape)
+            Surface(
+                color = extra.chromeBackground,
+                modifier = Modifier.fillMaxHeight().width(64.dp)
+            ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (prayerManager.appMode == AppMode.FREE_READING) {
+                                    if (hasRecitedAnyVerse && activeWordProgress >= 0.65f) {
+                                        saveNextVerseAsBookmark(activeSurah, activeAyah)
+                                    } else {
+                                        saveBookmark(currentPage, activeSurah, activeAyah)
+                                    }
+                                } else {
+                                    prayerManager.exitPrayerMode()
+                                    prayerBannerText = null
+                                }
+                                audioRecognizer?.stopListening()
+                                isListening = false
+                                currentScreen = AppScreen.Welcome
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(Icons.Default.Close, "العودة للرئيسية", tint = colors.onSurface)
+                        }
+
+                        IconButton(
+                            onClick = {
+                                onThemeModeChange(nextThemeMode(themeMode))
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(themeModeIcon(themeMode), "تبديل المظهر", tint = colors.secondary)
+                        }
+
+                        IconButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    val record = BookmarkRepository.addOrUpdateBookmark(context, currentPage, activeSurah, activeAyah)
+                                    Toast.makeText(context, "تم حفظ المرجعية: ${record.surahName} — آية ${record.ayah}", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(Icons.Outlined.BookmarkAdd, "حفظ مرجعية", tint = colors.onSurface)
+                        }
+
+                        IconButton(
+                            onClick = {
+                                if (isListening) {
+                                    audioRecognizer?.stopListening()
+                                    isListening = false
+                                }
+                                showPrayerSetupDialog = true
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(Icons.Outlined.Settings, "الإعدادات", tint = colors.onSurface)
+                        }
+
+                        IconButton(
+                            onClick = { isScrollMode = !isScrollMode },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(if (isScrollMode) Icons.Outlined.FormatLineSpacing else Icons.Outlined.AutoStories, "وضع القراءة", tint = colors.onSurface)
+                        }
+
+                        IconButton(
+                            onClick = { showJumpDialog = true },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(Icons.Outlined.MenuBook, contentDescription = "السور", tint = colors.primary)
+                        }
+
+                        if (!hasMicPermission) {
+                            IconButton(
+                                onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceVariant)
+                            ) {
+                                Icon(Icons.Outlined.MicNone, "صلاحية الميكروفون", tint = colors.onSurfaceVariant)
+                            }
+                        } else {
+                            IconButton(
+                                onClick = {
+                                    if (isListening) {
+                                        audioRecognizer?.stopListening()
+                                        isListening = false
+                                    } else {
+                                        if (!isDiscoveryMode) {
+                                            QuranVocabularyFilter.resetPointerToSurahAyah(activeSurah, activeAyah)
+                                        } else {
+                                            QuranVocabularyFilter.enterDiscoveryMode("Start Listening")
+                                        }
+                                        val started = audioRecognizer?.startListening() == true
+                                        isListening = started
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isListening) colors.primary else colors.surfaceVariant)
+                            ) {
+                                Icon(
+                                    if (isListening) Icons.Default.GraphicEq else Icons.Outlined.MicNone,
+                                    "استماع",
+                                    tint = if (isListening) colors.onPrimary else colors.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         }
         }
     }

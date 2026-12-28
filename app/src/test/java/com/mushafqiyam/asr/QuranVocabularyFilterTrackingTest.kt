@@ -210,4 +210,152 @@ class QuranVocabularyFilterTrackingTest {
             lastMatchedAyah
         )
     }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun testPostLockAutoRecoverySwitchesFromHumazahToIkhlasAfter4s() {
+        val extraVerses = listOf(
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 1,
+                text = "وَيْلٌۭ لِّكُلِّ هُمَزَةٍۢ لُّمَزَةٍ",
+                cleanText = "ويل لكل همزه لمزه", globalIndex = 18
+            ),
+            // Spacer verses (10 verses, 60 words) so 112:1 is strictly outside the sequential window
+            // (both confirmedVerseIndex + 2 and getActiveContextWindow's lookahead) of 104:1,
+            // ensuring only Auto-Recovery can reach Surah 112.
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 2,
+                text = "ٱلَّذِى جَمَعَ مَالًۭا وَعَدَّدَهُۥ فِى خَزَائِنَ",
+                cleanText = "الذي جمع مالا وعدده في خزائن", globalIndex = 19
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 3,
+                text = "يَحْسَبُ أَنَّ مَالَهُۥٓ أَخْلَدَهُۥ سِنِينَ طَوِيلَةً",
+                cleanText = "يحسب ان ماله اخلده سنين طويله", globalIndex = 20
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 4,
+                text = "كَلَّا لَيُنۢبَذَنَّ فِى ٱلْحُطَمَةِ نَارٍ مُوقَدَةٍ",
+                cleanText = "كلا لينبذن في الحطمه نار موقده", globalIndex = 21
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 5,
+                text = "وَمَا أَدْرَاكَ مَا تِلْكَ الدَّارُ الْعَظِيمَةُ",
+                cleanText = "وما ادراك ما تلك الدار العظيمه", globalIndex = 22
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 6,
+                text = "تَطَّلِعُ عَلَى قُلُوبٍ تَخَافُ شَرَّ يَوْمِهَا",
+                cleanText = "تطلع علي قلوب تخاف شر يومها", globalIndex = 23
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 7,
+                text = "إِنَّهَا عَلَيْهِمْ مُؤْصَدَةٌ بِأَبْوَابٍ شَدِيدَةٍ مُحْكَمَةٍ",
+                cleanText = "انها عليهم موصده بابواب شديده محكمه", globalIndex = 24
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 8,
+                text = "عَمَدٍ مُمَدَّدَةٍ فَوْقَ سَمَاوَاتٍ بَعِيدَةٍ جِدًّا",
+                cleanText = "عمد ممدده فوق سماوات بعيده جدا", globalIndex = 25
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 9,
+                text = "شَجَرٌ وَنَخْلٌ وَأَعْنَابٌ وَزَيْتُونٌ وَرُمَّانٌ كَثِيرٌ",
+                cleanText = "شجر ونخل واعناب وزيتون ورمان كثير", globalIndex = 26
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 10,
+                text = "بَحْرٌ وَسَفِينَةٌ وَجَبَلٌ وَصَخْرٌ وَرَمْلٌ وَمَطَرٌ",
+                cleanText = "بحر وسفينه وجبل وصخر ورمل ومطر", globalIndex = 27
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 601, surah = 104, surahName = "الهمزة", ayah = 11,
+                text = "قَمَرٌ وَنُجُومٌ وَشَمْسٌ وَضِيَاءٌ وَلَيْلٌ وَنَهَارٌ",
+                cleanText = "قمر ونجوم وشمس وضياء وليل ونهار", globalIndex = 28
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 604, surah = 112, surahName = "الإخلاص", ayah = 1,
+                text = "قُلْ هُوَ ٱللَّهُ أَحَدٌ",
+                cleanText = "قل هو الله احد", globalIndex = 29
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 604, surah = 112, surahName = "الإخلاص", ayah = 2,
+                text = "ٱللَّهُ ٱلصَّمَدُ",
+                cleanText = "الله الصمد", globalIndex = 30
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 604, surah = 112, surahName = "الإخلاص", ayah = 3,
+                text = "لَمْ يَلِدْ وَلَمْ يُولَدْ",
+                cleanText = "لم يلد ولم يولد", globalIndex = 31
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 604, surah = 112, surahName = "الإخلاص", ayah = 4,
+                text = "وَلَمْ يَكُن لَّهُۥ كُفُوًا أَحَدٌۢ",
+                cleanText = "ولم يكن له كفوا احد", globalIndex = 32
+            )
+        )
+        val combined = testVerses + extraVerses
+        val allVersesField = MushafPageRepository::class.java.getDeclaredField("allVersesList")
+        allVersesField.isAccessible = true
+        val list = allVersesField.get(MushafPageRepository) as ArrayList<MushafPageRepository.MushafVerse>
+        list.clear()
+        list.addAll(combined)
+
+        val keyMapField = MushafPageRepository::class.java.getDeclaredField("verseKeyToGlobalIndex")
+        keyMapField.isAccessible = true
+        val keyMap = keyMapField.get(MushafPageRepository) as HashMap<Int, Int>
+        keyMap.clear()
+        combined.forEach { v -> keyMap[v.surah * 1000 + v.ayah] = v.globalIndex }
+
+        val loadedField = QuranVocabularyFilter::class.java.getDeclaredField("isFullMushafLoaded")
+        loadedField.isAccessible = true
+        loadedField.setBoolean(QuranVocabularyFilter, false)
+        QuranVocabularyFilter.initializeFullMushaf(combined)
+
+        val lockTimeField = QuranVocabularyFilter::class.java.getDeclaredField("lastPointerLockTimeMs")
+        lockTimeField.isAccessible = true
+
+        // 1. Within 4s grace period (2s elapsed): Auto-Recovery must NOT switch away from 104:1
+        QuranVocabularyFilter.resetPointerToSurahAyah(104, 1)
+        lockTimeField.setLong(QuranVocabularyFilter, System.currentTimeMillis() - 2000L)
+        val ikhlasFrames = listOf(
+            "قل هو الله احد",
+            "قل هو الله احد الله الصمد",
+            "قل هو الله احد الله الصمد لم يلد ولم يولد",
+            "قل هو الله احد الله الصمد لم يلد ولم يولد ولم يكن له كفوا احد",
+            "الله الصمد لم يلد ولم يولد ولم يكن له كفوا احد"
+        )
+        for (frame in ikhlasFrames) {
+            val res = QuranVocabularyFilter.filterAndTrackFullMushaf(frame)
+            assertTrue(
+                "Must NOT switch during 4s grace period (2s elapsed), got surah=${res.matchedVerse?.surah}",
+                res.matchedVerse == null || res.matchedVerse?.surah == 104
+            )
+        }
+
+        // 2. After 4s grace period (4.5s elapsed): Auto-Recovery MUST switch to Surah 112
+        QuranVocabularyFilter.resetPointerToSurahAyah(104, 1)
+        lockTimeField.setLong(QuranVocabularyFilter, System.currentTimeMillis() - 4500L)
+        var discoveredSurah: Int? = null
+        val ikhlasRecoveryFrames = listOf(
+            "قل هو الله",
+            "قل هو الله احد",
+            "قل هو الله احد الله",
+            "قل هو الله احد الله الصمد",
+            "قل هو الله احد الله الصمد لم يلد",
+            "قل هو الله احد الله الصمد لم يلد ولم يولد"
+        )
+        for (frame in ikhlasRecoveryFrames) {
+            val res = QuranVocabularyFilter.filterAndTrackFullMushaf(frame)
+            if (res.matchedVerse?.surah == 112) {
+                discoveredSurah = 112
+                break
+            }
+        }
+        assertEquals(
+            "Expected Auto-Recovery to switch from 104:1 to Surah 112 after 4s grace period",
+            112,
+            discoveredSurah
+        )
+    }
 }

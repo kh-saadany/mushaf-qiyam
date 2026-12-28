@@ -750,7 +750,7 @@ object QuranVocabularyFilter {
                     PRAYER_TAKBIR_WORDS.any { pw -> FuzzyMatcher.wordSimilarity(rw, pw) >= 0.80 }
             }
         val silenceDurationMs = if (lastMatchedSpeechTimeMs > 0L) now - lastMatchedSpeechTimeMs else 0L
-        val isPostLockGracePeriod = (now - lastPointerLockTimeMs < 40000L)
+        val isPostLockGracePeriod = (now - lastPointerLockTimeMs < 4000L)
         val canTriggerRecovery = !isPostLockGracePeriod && consecutiveMismatches >= 3 && (silenceDurationMs >= 2500L || hasTakbirOrTransition || consecutiveMismatches >= 5)
 
         if (canTriggerRecovery) {
@@ -1047,7 +1047,7 @@ object QuranVocabularyFilter {
         lastMatchedSpeechTimeMs = System.currentTimeMillis()
         // NOTE: Do NOT reset lastPointerLockTimeMs here. It is set only by resetPointerToSurahAyah()
         // and resetPointerToVerse() (explicit lock events). Resetting it on every successful tracking
-        // frame would disable the 40-second isPostLockGracePeriod guard in Auto-Recovery, allowing
+        // frame would disable the 4-second isPostLockGracePeriod guard in Auto-Recovery, allowing
         // backward jumps immediately after any inter-ayah silence gap.
 
         val bestEndJ = effectiveAlignResult.endJ

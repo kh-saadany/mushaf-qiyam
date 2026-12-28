@@ -53,6 +53,7 @@ fun MushafPageViewer(
     activeSurah: Int,
     activeAyah: Int,
     isScrollMode: Boolean,
+    isTwoPageSpread: Boolean = false,
     onPageChanged: (Int) -> Unit,
     onAyahTapped: (page: Int, surah: Int, ayah: Int) -> Unit,
     onFiveTap: () -> Unit,
@@ -132,52 +133,123 @@ fun MushafPageViewer(
                 }
             }
         } else {
-            val pagerState = rememberPagerState(
-                initialPage = (currentPage - 1).coerceIn(0, 603),
-                pageCount = { 604 }
-            )
+            if (isTwoPageSpread) {
+                val spreadPagerState = rememberPagerState(
+                    initialPage = ((currentPage - 1) / 2).coerceIn(0, 301),
+                    pageCount = { 302 }
+                )
 
-            LaunchedEffect(currentPage) {
-                val targetIdx = (currentPage - 1).coerceIn(0, 603)
-                if (pagerState.currentPage != targetIdx) {
-                    val pageDiff = kotlin.math.abs(pagerState.currentPage - targetIdx)
-                    if (pageDiff > 1) {
-                        pagerState.scrollToPage(targetIdx)
-                    } else {
-                        pagerState.animateScrollToPage(targetIdx)
+                LaunchedEffect(currentPage) {
+                    val targetSpread = ((currentPage - 1) / 2).coerceIn(0, 301)
+                    if (spreadPagerState.currentPage != targetSpread) {
+                        val spreadDiff = kotlin.math.abs(spreadPagerState.currentPage - targetSpread)
+                        if (spreadDiff > 1) {
+                            spreadPagerState.scrollToPage(targetSpread)
+                        } else {
+                            spreadPagerState.animateScrollToPage(targetSpread)
+                        }
+                    }
+                }
+
+                LaunchedEffect(spreadPagerState.settledPage) {
+                    val rightPage = spreadPagerState.settledPage * 2 + 1
+                    val leftPage = rightPage + 1
+                    if (currentPage != rightPage && currentPage != leftPage) {
+                        onPageChanged(rightPage)
+                    }
+                }
+
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    HorizontalPager(
+                        state = spreadPagerState,
+                        beyondBoundsPageCount = 1,
+                        modifier = Modifier.fillMaxSize()
+                    ) { spreadIndex ->
+                        val rightPage = spreadIndex * 2 + 1
+                        val leftPage = rightPage + 1
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    MushafSinglePageCanvas(
+                                        pageNumber = rightPage,
+                                        activeSurah = activeSurah,
+                                        activeAyah = activeAyah,
+                                        wordProgress = wordProgress,
+                                        activeLineNumber = activeLineNumber,
+                                        onTapAyah = { s, a -> onAyahTapped(rightPage, s, a) },
+                                        onLongPressAyah = { s, a -> onAyahLongPressed?.invoke(rightPage, s, a) },
+                                        onFiveTap = onFiveTap
+                                    )
+                                }
+                            }
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    MushafSinglePageCanvas(
+                                        pageNumber = leftPage,
+                                        activeSurah = activeSurah,
+                                        activeAyah = activeAyah,
+                                        wordProgress = wordProgress,
+                                        activeLineNumber = activeLineNumber,
+                                        onTapAyah = { s, a -> onAyahTapped(leftPage, s, a) },
+                                        onLongPressAyah = { s, a -> onAyahLongPressed?.invoke(leftPage, s, a) },
+                                        onFiveTap = onFiveTap
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                val pagerState = rememberPagerState(
+                    initialPage = (currentPage - 1).coerceIn(0, 603),
+                    pageCount = { 604 }
+                )
+
+                LaunchedEffect(currentPage) {
+                    val targetIdx = (currentPage - 1).coerceIn(0, 603)
+                    if (pagerState.currentPage != targetIdx) {
+                        val pageDiff = kotlin.math.abs(pagerState.currentPage - targetIdx)
+                        if (pageDiff > 1) {
+                            pagerState.scrollToPage(targetIdx)
+                        } else {
+                            pagerState.animateScrollToPage(targetIdx)
+                        }
+                    }
+                }
+
+                LaunchedEffect(pagerState.settledPage) {
+                    val newPage = pagerState.settledPage + 1
+                    if (newPage != currentPage) {
+                        onPageChanged(newPage)
+                    }
+                }
+
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondBoundsPageCount = 1,
+                        modifier = Modifier.fillMaxSize()
+                    ) { pageIndex ->
+                        val pageNumber = pageIndex + 1
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            MushafSinglePageCanvas(
+                                pageNumber = pageNumber,
+                                activeSurah = activeSurah,
+                                activeAyah = activeAyah,
+                                wordProgress = wordProgress,
+                                activeLineNumber = activeLineNumber,
+                                onTapAyah = { s, a -> onAyahTapped(pageNumber, s, a) },
+                                onLongPressAyah = { s, a -> onAyahLongPressed?.invoke(pageNumber, s, a) },
+                                onFiveTap = onFiveTap
+                            )
+                        }
                     }
                 }
             }
 
-            LaunchedEffect(pagerState.settledPage) {
-                val newPage = pagerState.settledPage + 1
-                if (newPage != currentPage) {
-                    onPageChanged(newPage)
-                }
-            }
-
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                HorizontalPager(
-                    state = pagerState,
-                    beyondBoundsPageCount = 1,
-                    modifier = Modifier.fillMaxSize()
-                ) { pageIndex ->
-                    val pageNumber = pageIndex + 1
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        MushafSinglePageCanvas(
-                            pageNumber = pageNumber,
-                            activeSurah = activeSurah,
-                            activeAyah = activeAyah,
-                            wordProgress = wordProgress,
-                            activeLineNumber = activeLineNumber,
-                            onTapAyah = { s, a -> onAyahTapped(pageNumber, s, a) },
-                            onLongPressAyah = { s, a -> onAyahLongPressed?.invoke(pageNumber, s, a) },
-                            onFiveTap = onFiveTap
-                        )
-                    }
-                }
-            }
-            
             // Peek Overlay: Displays upcoming text from the next page or planned prayer target
             val pageVerses = remember(currentPage, MushafPageRepository.isInitialized) {
                 if (MushafPageRepository.isInitialized) MushafPageRepository.getPageVerses(currentPage) else emptyList()
@@ -193,6 +265,8 @@ fun MushafPageViewer(
 
             val shouldShowPeek = if (currentPage == 1 && isPrayerMode) {
                 isNearEndTrigger && plannedTargetVerse != null
+            } else if (isTwoPageSpread) {
+                isNearEndTrigger && currentPage % 2 == 0 && currentPage < 604
             } else {
                 isNearEndTrigger && currentPage < 604
             }

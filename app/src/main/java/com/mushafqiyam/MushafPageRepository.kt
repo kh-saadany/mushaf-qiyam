@@ -79,8 +79,8 @@ object MushafPageRepository {
     private val verseKeyToGlobalIndex = HashMap<Int, Int>(6236)
     private val surahInfoList = ArrayList<SurahInfo>(114)
 
-    // Keep at most 3 decoded page bitmaps in memory to guarantee low RAM usage
-    private val bitmapCache = LruCache<Int, ImageBitmap>(3)
+    // Keep at most 4 decoded page bitmaps in memory for smooth tablet two-page spreads
+    private val bitmapCache = LruCache<Int, ImageBitmap>(4)
 
     /**
      * Fast, lightweight initialization (< 10ms) loading only verse and page metadata.

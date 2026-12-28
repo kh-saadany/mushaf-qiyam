@@ -351,7 +351,7 @@ class PrayerSessionManager {
 
     /**
      * Fallback to general DISCOVERY if 4 consecutive mismatches of valid Quran words occur in target surah before reading any verse.
-     * Enforces 40s grace period after Fatihah completion where fallback to DISCOVERY is strictly forbidden.
+     * Enforces 4s grace period after Fatihah completion where fallback to DISCOVERY is strictly forbidden.
      */
     fun recordMismatchInTarget(): PrayerAction {
         if (appMode != AppMode.PRAYER || currentPhase != PrayerPhase.SURAH_RECITATION) return PrayerAction.NoAction
@@ -359,8 +359,8 @@ class PrayerSessionManager {
         if (rakahVersesReadCount >= 1) return PrayerAction.NoAction
 
         val now = System.currentTimeMillis()
-        if (now - surahTargetLockedTimeMs < 40000L) {
-            AppLogger.d(TAG, "Mismatch ignored during 40s post-Fatihah grace period (elapsed=${now - surahTargetLockedTimeMs}ms)")
+        if (now - surahTargetLockedTimeMs < 4000L) {
+            AppLogger.d(TAG, "Mismatch ignored during 4s post-Fatihah grace period (elapsed=${now - surahTargetLockedTimeMs}ms)")
             return PrayerAction.NoAction
         }
 
@@ -368,7 +368,7 @@ class PrayerSessionManager {
         if (consecutiveQuranMismatchesInTarget >= 4) {
             consecutiveQuranMismatchesInTarget = 0
             isInFallbackDiscovery = true
-            AppLogger.w(TAG, "4 consecutive mismatches in planned target after 40s grace period. Falling back to general DISCOVERY.")
+            AppLogger.w(TAG, "4 consecutive mismatches in planned target after 4s grace period. Falling back to general DISCOVERY.")
             updateBanner()
             return PrayerAction.EnterDiscovery
         }

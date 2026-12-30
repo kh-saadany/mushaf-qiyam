@@ -1,6 +1,5 @@
 package com.mushafqiyam
 
-
 enum class AppMode {
     FREE_READING,
     PRAYER
@@ -10,13 +9,11 @@ enum class PrayerPhase {
     FATIHAH,               // Active tracking of Al-Fatihah
     FATIHAH_STANDBY,       // Screen on Fatihah awaiting reciter standing up / reciting any verse of Fatihah
     SURAH_RECITATION,      // Reciting Surah/Ayahs after Al-Fatihah
-    RUKU_SUJUD,            // In Ruku or Sujud
-    TASLEEM_COMPLETE,      // Prayer completed after Tasleem
     QIYAM_PAIR_COMPLETE    // 2-Rakah pair completed in Qiyam mode, awaiting next pair
 }
 
 enum class RakahPlanType {
-    CONTINUE_PREVIOUS,     // Continue from saved bookmark (Rak'ah 1) or previous rak'ah (Rak'ah 2+)
+    CONTINUE_PREVIOUS,     // Continue from saved bookmark (Rak'ah 1) or previous rak'ah (Rak'ah 2)
     CUSTOM_SURAH_AYAH,     // User specified Surah and Ayah
     AUTO_DISCOVERY         // General discovery mode
 }
@@ -29,7 +26,7 @@ data class RakahPlan(
 
 data class PrayerSessionConfig(
     val totalRakahs: Int = 2,
-    val isQiyamMode: Boolean = false,
+    val isQiyamMode: Boolean = true,
     val plans: List<RakahPlan> = listOf(
         RakahPlan(RakahPlanType.CONTINUE_PREVIOUS),
         RakahPlan(RakahPlanType.CONTINUE_PREVIOUS)
@@ -48,7 +45,7 @@ class PrayerSessionManager {
 
     companion object {
         private const val TAG = "PrayerSession"
-        private const val RUKU_SILENCE_THRESHOLD_MS = 10000L
+        const val RUKU_SILENCE_THRESHOLD_MS = 10000L
     }
 
     var appMode: AppMode = AppMode.FREE_READING
@@ -58,12 +55,6 @@ class PrayerSessionManager {
         private set
 
     var currentRakah: Int = 1
-        private set
-
-    var totalRakahs: Int = 2
-        private set
-
-    var isQiyamMode: Boolean = false
         private set
 
     var qiyamPairIndex: Int = 1
@@ -79,7 +70,6 @@ class PrayerSessionManager {
 
     private var plans: List<RakahPlan> = emptyList()
 
-    // Tracking progress in current Rak'ah
     var lastReadSurah: Int = 1
         private set
     var lastReadAyah: Int = 1
@@ -91,13 +81,8 @@ class PrayerSessionManager {
     var lastVerseMaxProgress: Float = 0f
         private set
 
-    // For 4 consecutive mismatches fallback
     private var consecutiveQuranMismatchesInTarget: Int = 0
     var isInFallbackDiscovery = false
-        private set
-
-    // Top banner announcement text
-    var topBannerText: String? = null
         private set
 
     fun getPlannedTargetVerse(savedBookmark: Triple<Int, Int, Int>?): Triple<Int, Int, Int>? {
@@ -128,8 +113,6 @@ class PrayerSessionManager {
 
     fun startPrayerSession(config: PrayerSessionConfig, savedBookmark: Triple<Int, Int, Int>?): PrayerAction {
         appMode = AppMode.PRAYER
-        isQiyamMode = config.isQiyamMode
-        totalRakahs = if (isQiyamMode) 2 else maxOf(1, config.totalRakahs)
         plans = config.plans
         qiyamPairIndex = 1
         rukuRakah2TimeMs = 0L
@@ -148,8 +131,7 @@ class PrayerSessionManager {
             lastReadAyah = savedBookmark.third
         }
 
-        updateBanner()
-        AppLogger.i(TAG, "Started Prayer Session: ${if (isQiyamMode) "Qiyam Mode" else "$totalRakahs Rak'ahs"}. First Rak'ah Fatihah started.")
+        AppLogger.i(TAG, "Started Prayer Session (Qiyam 2x2). First Rak'ah Fatihah started.")
         return PrayerAction.JumpToVerse(page = 1, surah = 1, ayah = 1, resetTracking = true)
     }
 
@@ -164,12 +146,10 @@ class PrayerSessionManager {
         rukuRakah2TimeMs = 0L
         tasleemHeardForCurrentPair = false
         surahTargetLockedTimeMs = 0L
-        // Ensure plans for subsequent pair are ALWAYS CONTINUE_PREVIOUS
         plans = listOf(
             RakahPlan(RakahPlanType.CONTINUE_PREVIOUS),
             RakahPlan(RakahPlanType.CONTINUE_PREVIOUS)
         )
-        updateBanner()
         AppLogger.i(TAG, "Started Qiyam Next Pair $qiyamPairIndex. Target set to CONTINUE_PREVIOUS from [$lastReadSurah:$lastReadAyah].")
         return PrayerAction.JumpToVerse(page = 1, surah = 1, ayah = 1, resetTracking = true)
     }
@@ -177,9 +157,7 @@ class PrayerSessionManager {
     fun exitPrayerMode() {
         appMode = AppMode.FREE_READING
         currentPhase = PrayerPhase.FATIHAH
-        topBannerText = null
         isInFallbackDiscovery = false
-        isQiyamMode = false
         rukuRakah2TimeMs = 0L
         tasleemHeardForCurrentPair = false
         surahTargetLockedTimeMs = 0L
@@ -196,32 +174,29 @@ class PrayerSessionManager {
             currentPhase = PrayerPhase.SURAH_RECITATION
             surahTargetLockedTimeMs = System.currentTimeMillis()
         } else if (currentPhase == PrayerPhase.FATIHAH_STANDBY) {
-            // Woke up from standby by tracking a verse
             currentPhase = if (surah == 1) PrayerPhase.FATIHAH else PrayerPhase.SURAH_RECITATION
-            updateBanner()
         }
 
-        if (currentPhase == PrayerPhase.SURAH_RECITATION) {
-            if (isOutsideFatihah) {
-                if (surah == lastReadSurah && ayah == lastReadAyah && rakahVersesReadCount >= 1) {
-                    lastVerseMaxProgress = maxOf(lastVerseMaxProgress, progress)
-                } else {
-                    rakahVersesReadCount++
-                    lastReadSurah = surah
-                    lastReadAyah = ayah
-                    lastReadPage = page
-                    lastVerseMaxProgress = progress
-                }
-                consecutiveQuranMismatchesInTarget = 0
-                isInFallbackDiscovery = false
-                updateBanner()
+        if (currentPhase == PrayerPhase.SURAH_RECITATION && isOutsideFatihah) {
+            if (surah == lastReadSurah && ayah == lastReadAyah && rakahVersesReadCount >= 1) {
+                lastVerseMaxProgress = maxOf(lastVerseMaxProgress, progress)
+            } else {
+                rakahVersesReadCount++
+                lastReadSurah = surah
+                lastReadAyah = ayah
+                lastReadPage = page
+                lastVerseMaxProgress = progress
             }
+            consecutiveQuranMismatchesInTarget = 0
+            isInFallbackDiscovery = false
         }
     }
 
     fun onFatihahCompleted(savedBookmark: Triple<Int, Int, Int>?): PrayerAction {
         if (appMode != AppMode.PRAYER) return PrayerAction.NoAction
-        if (currentPhase != PrayerPhase.FATIHAH && currentPhase != PrayerPhase.FATIHAH_STANDBY && currentPhase != PrayerPhase.QIYAM_PAIR_COMPLETE) return PrayerAction.NoAction
+        if (currentPhase != PrayerPhase.FATIHAH && currentPhase != PrayerPhase.FATIHAH_STANDBY && currentPhase != PrayerPhase.QIYAM_PAIR_COMPLETE) {
+            return PrayerAction.NoAction
+        }
 
         currentPhase = PrayerPhase.SURAH_RECITATION
         surahTargetLockedTimeMs = System.currentTimeMillis()
@@ -235,19 +210,15 @@ class PrayerSessionManager {
         val target: Triple<Int, Int, Int> = when (currentPlan.planType) {
             RakahPlanType.CONTINUE_PREVIOUS -> {
                 if (currentRakah == 1) {
-                    // Use saved bookmark from previous session if available
                     if (savedBookmark != null && savedBookmark.second > 1) {
                         savedBookmark
                     } else if (lastReadSurah > 1) {
                         Triple(lastReadPage, lastReadSurah, lastReadAyah)
                     } else {
-                        // Default to Surah Al-Baqarah 2:1
                         val b2 = MushafPageRepository.getVerse(2, 1)
                         Triple(b2?.page ?: 2, 2, 1)
                     }
                 } else {
-                    // Continue from where previous Rak'ah stopped.
-                    // Note: In our architecture, lastReadPage, lastReadSurah, lastReadAyah was ALREADY updated to the NEXT verse at Ruku!
                     Triple(lastReadPage, lastReadSurah, lastReadAyah)
                 }
             }
@@ -256,7 +227,6 @@ class PrayerSessionManager {
                 Triple(v?.page ?: 1, currentPlan.targetSurah, currentPlan.targetAyah)
             }
             RakahPlanType.AUTO_DISCOVERY -> {
-                updateBanner()
                 return PrayerAction.EnterDiscovery
             }
         }
@@ -264,7 +234,6 @@ class PrayerSessionManager {
         lastReadPage = target.first
         lastReadSurah = target.second
         lastReadAyah = target.third
-        updateBanner()
 
         AppLogger.i(TAG, "Deterministic jump to target [${target.second}:${target.third}] on page ${target.first} for Rak'ah $currentRakah")
         return PrayerAction.JumpToVerse(page = target.first, surah = target.second, ayah = target.third, resetTracking = true)
@@ -272,8 +241,7 @@ class PrayerSessionManager {
 
     /**
      * Checks if reciter spoke Bismillah or any verse of Al-Fatihah while in FATIHAH_STANDBY or QIYAM_PAIR_COMPLETE.
-     * Hardened against Tashahhud/Dua words ("الرحيم", "الرحمن", "الحمد" as isolated words).
-     * Returns detected Ayah number (1..7) based on exact Hafs numbering, or null if no match.
+     * Uses the unified FuzzyMatcher normalizer across Uthmani, Imla'i, and connected Tilawa v3 output.
      */
     fun checkStandbyWakeup(rawStream: String): Int? {
         if (appMode != AppMode.PRAYER) return null
@@ -281,57 +249,40 @@ class PrayerSessionManager {
 
         val now = System.currentTimeMillis()
         if (currentPhase == PrayerPhase.QIYAM_PAIR_COMPLETE) {
-            // Require at least 20 seconds elapsed since Ruku of Rakah 2 OR explicit Tasleem heard
             val timeSinceRuku = now - rukuRakah2TimeMs
             if (timeSinceRuku < 20000L && !tasleemHeardForCurrentPair) {
                 return null
             }
         }
 
-        val clean = rawStream.replace(" ", "")
-            .replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
-            .replace("ى", "ي").replace("ة", "ه").replace("ؤ", "و").replace("ئ", "ي")
+        val clean = FuzzyMatcher.normalizeArabic(rawStream).replace(" ", "")
+        if (clean.isEmpty()) return null
 
-        // Exact Hafs verse numbering (1..7):
-        // 1: بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-        // 2: الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ
-        // 3: الرَّحْمَٰنِ الرَّحِيمِ
-        // 4: مَالِكِ يَوْمِ الدِّينِ
-        // 5: إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ
-        // 6: اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ
-        // 7: صِرَاطَ الَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ الْمَغْضُوبِ عَلَيْهِمْ وَلَا الضَّالِّينَ
         val detectedAyah: Int? = when {
-            // Ayah 1: Check Basmalah FIRST so it is never shadowed by Ayah 3 ("الرحمن الرحيم")
             clean.contains("بسمالله") || clean.contains("بسملله") -> 1
 
-            // Ayah 7: صراط الذين أنعمت عليهم غير المغضوب عليهم ولا الضالين
             clean.contains("ولاضالين") || clean.contains("ضالين") ||
-                    clean.contains("غيرالمغضوب") || clean.contains("غيرلمغضوب") ||
-                    clean.contains("عليهمغير") || clean.contains("صراطالذين") ||
-                    clean.contains("صراطلذين") || clean.contains("انعمتعليهم") -> 7
+                clean.contains("غيرالمغضوب") || clean.contains("غيرلمغضوب") ||
+                clean.contains("عليهمغير") || clean.contains("صراطالذين") ||
+                clean.contains("صراطلذين") || clean.contains("انعمتعليهم") -> 7
 
-            // Ayah 6: اهدنا الصراط المستقيم
             clean.contains("اهدناالصراط") || clean.contains("اهدنالصراط") ||
-                    clean.contains("اهدنصراط") || clean.contains("اهدينصراط") || clean.contains("المستقيم") ||
-                    clean.contains("لمستقيم") -> 6
+                clean.contains("اهدنصراط") || clean.contains("اهدينصراط") || clean.contains("المستقيم") ||
+                clean.contains("لمستقيم") -> 6
 
-            // Ayah 5: إياك نعبد وإياك نستعين
             clean.contains("اياكنعبد") || clean.contains("واياكنستعين") ||
-                    clean.contains("نعبدواياك") || clean.contains("نستعين") -> 5
+                clean.contains("نعبدواياك") || clean.contains("نستعين") -> 5
 
-            // Ayah 4: مالك يوم الدين
             clean.contains("مالكيوم") || clean.contains("ملكيوم") ||
-                    clean.contains("يومالدين") || clean.contains("يوملدين") || clean.contains("يومدين") -> 4
+                clean.contains("يومالدين") || clean.contains("يوملدين") || clean.contains("يومدين") -> 4
 
-            // Ayah 3: الرحمن الرحيم (checked after Basmalah)
             clean.contains("الرحمنالرحيم") || clean.contains("رحمنلرحيم") ||
-                    clean.contains("رحمانرحيم") || clean.contains("ارحمانرحيم") ||
-                    clean.contains("رحمنرحيم") -> 3
+                clean.contains("رحمانرحيم") || clean.contains("ارحمانرحيم") ||
+                clean.contains("رحمنرحيم") -> 3
 
-            // Ayah 2: الحمد لله رب العالمين
             clean.contains("الحمدلله") || clean.contains("الحمدلل") ||
-                    clean.contains("ربالعالمين") || clean.contains("ربلعالمين") || clean.contains("ربلعلمين") ||
-                    clean.contains("ربالعلمين") -> 2
+                clean.contains("ربالعالمين") || clean.contains("ربلعالمين") || clean.contains("ربلعلمين") ||
+                clean.contains("ربالعلمين") -> 2
 
             else -> null
         }
@@ -342,7 +293,6 @@ class PrayerSessionManager {
             } else {
                 currentPhase = PrayerPhase.FATIHAH
             }
-            updateBanner()
             AppLogger.i(TAG, "Woke up from standby ($currentPhase) via Fatihah Ayah $detectedAyah: stream='$rawStream'")
             return detectedAyah
         }
@@ -350,13 +300,12 @@ class PrayerSessionManager {
     }
 
     /**
-     * Fallback to general DISCOVERY if 4 consecutive mismatches of valid Quran words occur in target surah before reading any verse.
-     * Enforces 4s grace period after Fatihah completion where fallback to DISCOVERY is strictly forbidden.
+     * Fallback to general DISCOVERY if 4 consecutive mismatches occur in target surah before reading any verse,
+     * after the 4s post-Fatihah grace period.
      */
     fun recordMismatchInTarget(): PrayerAction {
         if (appMode != AppMode.PRAYER || currentPhase != PrayerPhase.SURAH_RECITATION) return PrayerAction.NoAction
-        if (isInFallbackDiscovery) return PrayerAction.NoAction
-        if (rakahVersesReadCount >= 1) return PrayerAction.NoAction
+        if (isInFallbackDiscovery || rakahVersesReadCount >= 1) return PrayerAction.NoAction
 
         val now = System.currentTimeMillis()
         if (now - surahTargetLockedTimeMs < 4000L) {
@@ -369,29 +318,19 @@ class PrayerSessionManager {
             consecutiveQuranMismatchesInTarget = 0
             isInFallbackDiscovery = true
             AppLogger.w(TAG, "4 consecutive mismatches in planned target after 4s grace period. Falling back to general DISCOVERY.")
-            updateBanner()
             return PrayerAction.EnterDiscovery
         }
         return PrayerAction.NoAction
     }
 
-    /**
-     * Triggered on Takbeer ("الله أكبر") or Tasmee' ("سمع الله لمن حمده")
-     */
     fun onTakbeerOrTasmee(onSaveBookmark: (page: Int, surah: Int, ayah: Int) -> Unit): PrayerAction {
         if (appMode != AppMode.PRAYER) return PrayerAction.NoAction
-
-        // Only transition to Ruku if reciter was in Surah recitation and read at least 1 verse
         if (currentPhase == PrayerPhase.SURAH_RECITATION && rakahVersesReadCount >= 1) {
             return triggerRukuTransition(onSaveBookmark)
         }
         return PrayerAction.NoAction
     }
 
-    /**
-     * Checks if 10 seconds have elapsed since last matched recitation while in SURAH_RECITATION.
-     * Exclusively relies on lastMatchedSpeechTimeMs (no stream noise resetting).
-     */
     fun checkSilenceRuku(
         lastMatchedSpeechTimeMs: Long,
         onSaveBookmark: (page: Int, surah: Int, ayah: Int) -> Unit
@@ -408,12 +347,11 @@ class PrayerSessionManager {
     }
 
     private fun triggerRukuTransition(onSaveBookmark: (page: Int, surah: Int, ayah: Int) -> Unit): PrayerAction {
-        // Distinguish completed verse (>= 65% progress) vs barely entered verse (< 65% progress)
         val shouldAdvance = (lastVerseMaxProgress >= 0.65f)
         val gIdx = MushafPageRepository.getGlobalVerseIndex(lastReadSurah, lastReadAyah)
         val nextBookmark = if (shouldAdvance) {
-            val nextV = if (gIdx >= 6235) { // 114:6 is index 6235 (0-based)
-                MushafPageRepository.getVerse(2, 1) // Wrap around to Al-Baqarah 2:1
+            val nextV = if (gIdx >= 6235) {
+                MushafPageRepository.getVerse(2, 1)
             } else {
                 MushafPageRepository.getVerseByGlobalIndex(gIdx + 1) ?: MushafPageRepository.getVerse(2, 1)
             }
@@ -431,38 +369,24 @@ class PrayerSessionManager {
         isInFallbackDiscovery = false
         AppLogger.i(TAG, "Saved Rak'ah $currentRakah bookmark at [Surah $lastReadSurah: Ayah $lastReadAyah, Page $lastReadPage] (advanced=$shouldAdvance, maxProg=${(recordedProgress * 100).toInt()}%)")
 
-        if (isQiyamMode && currentRakah == 2) {
+        return if (currentRakah >= 2) {
             rukuRakah2TimeMs = System.currentTimeMillis()
             currentPhase = PrayerPhase.QIYAM_PAIR_COMPLETE
-            updateBanner()
-            AppLogger.i(TAG, "Qiyam Mode: Pair $qiyamPairIndex completed at Ruku of Rak'ah 2. Next pair will start from [$lastReadSurah:$lastReadAyah]. Pre-navigating to Page 1.")
-            return PrayerAction.ShowQiyamNextPairDialog
-        }
-
-        if (currentRakah < totalRakahs) {
-            currentRakah++
+            AppLogger.i(TAG, "Qiyam Mode: Pair $qiyamPairIndex completed at Ruku of Rak'ah 2. Next pair will start from [$lastReadSurah:$lastReadAyah].")
+            PrayerAction.ShowQiyamNextPairDialog
+        } else {
+            currentRakah = 2
             currentPhase = PrayerPhase.FATIHAH_STANDBY
             rakahVersesReadCount = 0
             consecutiveQuranMismatchesInTarget = 0
-            updateBanner()
-            AppLogger.i(TAG, "Advanced to Rak'ah $currentRakah. Pre-navigating to Page 1 in FATIHAH_STANDBY.")
-            return PrayerAction.JumpToVerse(page = 1, surah = 1, ayah = 1, resetTracking = true)
-        } else {
-            // Final Rak'ah completed, now in Ruku/Sujud/Tashahhud awaiting Tasleem
-            currentPhase = PrayerPhase.RUKU_SUJUD
-            updateBanner()
-            AppLogger.i(TAG, "Final Rak'ah $currentRakah completed. In RUKU_SUJUD awaiting Tasleem.")
-            return PrayerAction.NoAction
+            AppLogger.i(TAG, "Advanced to Rak'ah 2. Pre-navigating to Page 1 in FATIHAH_STANDBY.")
+            PrayerAction.JumpToVerse(page = 1, surah = 1, ayah = 1, resetTracking = true)
         }
     }
 
-    /**
-     * Triggered on explicit Tasleem ("السلام عليكم ورحمة الله")
-     */
     fun onTasleem(onSaveBookmark: (page: Int, surah: Int, ayah: Int) -> Unit): PrayerAction {
         if (appMode != AppMode.PRAYER) return PrayerAction.NoAction
 
-        // If reciter was still in SURAH_RECITATION with at least 1 verse read, advance and save bookmark to next verse N+1 only if >= 65% progress
         if (currentPhase == PrayerPhase.SURAH_RECITATION && rakahVersesReadCount >= 1) {
             val shouldAdvance = (lastVerseMaxProgress >= 0.65f)
             if (shouldAdvance) {
@@ -484,70 +408,8 @@ class PrayerSessionManager {
             AppLogger.i(TAG, "Direct Tasleem during recitation: saved bookmark [Surah $lastReadSurah: Ayah $lastReadAyah, Page $lastReadPage] (advanced=$shouldAdvance, maxProg=${(recordedProgress * 100).toInt()}%)")
         }
 
-        if (isQiyamMode) {
-            tasleemHeardForCurrentPair = true
-            updateBanner()
-            AppLogger.i(TAG, "Qiyam Mode: Tasleem heard for Pair $qiyamPairIndex. Keeping mic active for next pair.")
-            return PrayerAction.NoAction
-        }
-
-        currentPhase = PrayerPhase.TASLEEM_COMPLETE
-        updateBanner()
-        AppLogger.i(TAG, "Explicit Tasleem detected! Prayer completed. Final bookmark saved: [$lastReadSurah:$lastReadAyah].")
-        return PrayerAction.StopListening
-    }
-
-    private fun updateBanner() {
-        val surahName = MushafPageRepository.getSurahName(lastReadSurah)
-        topBannerText = when (currentPhase) {
-            PrayerPhase.FATIHAH -> {
-                val nextSurahInfo = getNextSurahHint()
-                if (isQiyamMode) {
-                    "🕌 صلاة القيام (الشفع $qiyamPairIndex - الركعة $currentRakah) — سورة الفاتحة" + (if (nextSurahInfo.isNotBlank()) " (يليها: $nextSurahInfo)" else "")
-                } else {
-                    "🕌 الركعة $currentRakah من $totalRakahs — سورة الفاتحة" + (if (nextSurahInfo.isNotBlank()) " (يليها: $nextSurahInfo)" else "")
-                }
-            }
-            PrayerPhase.FATIHAH_STANDBY -> {
-                if (isQiyamMode) {
-                    "🕌 صلاة القيام (الشفع $qiyamPairIndex - الركعة $currentRakah) — استعداد للقيام لسورة الفاتحة"
-                } else {
-                    "🕌 الركعة $currentRakah من $totalRakahs — استعداد للقيام لسورة الفاتحة"
-                }
-            }
-            PrayerPhase.SURAH_RECITATION -> {
-                if (isQiyamMode) {
-                    "🕌 صلاة القيام (الشفع $qiyamPairIndex - الركعة $currentRakah) — $surahName (آية $lastReadAyah)"
-                } else {
-                    "🕌 الركعة $currentRakah من $totalRakahs — $surahName (آية $lastReadAyah)"
-                }
-            }
-            PrayerPhase.RUKU_SUJUD -> {
-                "🕌 الركعة $currentRakah من $totalRakahs — الركوع والسجود والتشهد الأخير..."
-            }
-            PrayerPhase.TASLEEM_COMPLETE -> {
-                "✅ تقبل الله صلاتكم — تم حفظ موضع التوقف عند [$surahName: آية $lastReadAyah]"
-            }
-            PrayerPhase.QIYAM_PAIR_COMPLETE -> {
-                "🕌 صلاة القيام (الشفع $qiyamPairIndex) اكتمل — تقبل الله، بانتظار الشفع التالي..."
-            }
-        }
-    }
-
-    private fun getNextSurahHint(): String {
-        val plan = plans.getOrNull(currentRakah - 1) ?: return ""
-        return when (plan.planType) {
-            RakahPlanType.CONTINUE_PREVIOUS -> {
-                if (lastReadSurah > 1) {
-                    val sName = MushafPageRepository.getSurahName(lastReadSurah)
-                    "$sName آية $lastReadAyah"
-                } else ""
-            }
-            RakahPlanType.CUSTOM_SURAH_AYAH -> {
-                val sName = MushafPageRepository.getSurahName(plan.targetSurah)
-                "$sName آية ${plan.targetAyah}"
-            }
-            RakahPlanType.AUTO_DISCOVERY -> "اكتشاف صوتي تلقائي"
-        }
+        tasleemHeardForCurrentPair = true
+        AppLogger.i(TAG, "Qiyam Mode: Tasleem heard for Pair $qiyamPairIndex. Keeping mic active for next pair.")
+        return PrayerAction.NoAction
     }
 }

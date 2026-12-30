@@ -4,11 +4,6 @@ import kotlin.math.max
 
 object FuzzyMatcher {
 
-    private val DIACRITICS_REGEX = Regex("[\\u0617-\\u061A\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]")
-    private val ALEF_VARIANTS_REGEX = Regex("[إأآٱ]")
-    private val NON_ARABIC_REGEX = Regex("[^\\u0621-\\u064A\\s]")
-    private val MULTI_SPACE_REGEX = Regex("\\s+")
-
     private val MUQATTAAT_MAP = mapOf(
         "الم" to "الف لام ميم",
         "المص" to "الف لام ميم صاد",
@@ -26,13 +21,38 @@ object FuzzyMatcher {
         "ن" to "نون"
     )
 
+    private fun isRemovableDiacritic(ch: Char): Boolean {
+        return (ch in '\u064B'..'\u065F') ||
+            (ch in '\u0617'..'\u061A') ||
+            (ch in '\u06D6'..'\u06ED') ||
+            ch == '\u0670' ||
+            ch == '\uFEFF'
+    }
+
     /**
      * Expands Quranic disjointed letters (الحروف المقطعة) into their spoken phonetic word forms.
-     * e.g., "الم" -> "الف لام ميم", "الر" -> "الف لام را", "حم" -> "حا ميم"
-     * Zero-allocation fast path when text does not contain any Muqattaat.
+     * e.g., "الم" -> "الف لام ميم", "الر" -> "الف لام را", "حم" -> "حا ميم".
+     * Fast path avoids splitting when no standalone short/Muqattaat word can exist.
      */
     fun expandMuqattaat(text: String): String {
         if (text.isBlank()) return text
+        var mayContainCandidate = false
+        var tokenLen = 0
+        for (i in 0 until text.length) {
+            val c = text[i]
+            if (c == ' ') {
+                if (tokenLen in 1..5) {
+                    mayContainCandidate = true
+                    break
+                }
+                tokenLen = 0
+            } else {
+                tokenLen++
+            }
+        }
+        if (tokenLen in 1..5) mayContainCandidate = true
+        if (!mayContainCandidate) return text
+
         var hasMuqattaat = false
         for (k in MUQATTAAT_MAP.keys) {
             if (text.contains(k)) {
@@ -42,43 +62,73 @@ object FuzzyMatcher {
         }
         if (!hasMuqattaat) return text
 
-        val words = text.split(" ")
+        val words = text.split(' ')
         var modified = false
-        val expandedWords = words.map { w ->
+        val sb = StringBuilder(text.length + 16)
+        for (idx in words.indices) {
+            val w = words[idx]
             val exp = MUQATTAAT_MAP[w.trim()]
+            if (idx > 0) sb.append(' ')
             if (exp != null) {
                 modified = true
-                exp
+                sb.append(exp)
             } else {
-                w
+                sb.append(w)
             }
         }
-        return if (modified) expandedWords.joinToString(" ") else text
+        return if (modified) sb.toString() else text
     }
 
     /**
-     * Normalizes Arabic text for flexible matching across both Uthmani and Imla'i scripts:
+     * Single-pass zero-Regex Arabic normalizer across both Uthmani and Imla'i scripts:
      * - Removes BOM, Tashkeel (diacritics), dagger alef, and Quranic tajweed/pause marks
      * - Expands Quranic disjointed letters (الم -> الف لام ميم)
-     * - Normalizes Alef/Hamza forms (أ, إ, آ, ٱ -> ا, ؤ -> و, ئ -> ي)
+     * - Normalizes Alef/Hamza forms (أ, إ, آ, ٱ, ء -> ا, ؤ -> و, ئ -> ي)
      * - Normalizes Taa Marbouta (ة -> ه) and Alef Maqsura (ى -> ي)
      */
     fun normalizeArabic(text: String): String {
         if (text.isBlank()) return ""
-        val withoutDiacritics = text
-            .replace("\uFEFF", "")
-            .replace(DIACRITICS_REGEX, "")
-        val expanded = expandMuqattaat(withoutDiacritics)
-        return expanded
-            .replace(ALEF_VARIANTS_REGEX, "ا")
-            .replace('ؤ', 'و')
-            .replace('ئ', 'ي')
-            .replace('ء', 'ا')
-            .replace('ة', 'ه')
-            .replace('ى', 'ي')
-            .replace(NON_ARABIC_REGEX, "")
-            .replace(MULTI_SPACE_REGEX, " ")
-            .trim()
+
+        // Pass 1: Strip diacritics & BOM without Regex allocations
+        val strippedBuilder = StringBuilder(text.length)
+        for (i in 0 until text.length) {
+            val ch = text[i]
+            if (!isRemovableDiacritic(ch)) {
+                strippedBuilder.append(ch)
+            }
+        }
+        if (strippedBuilder.isEmpty()) return ""
+
+        val expanded = expandMuqattaat(strippedBuilder.toString())
+
+        // Pass 2: Map Arabic character variants, strip non-Arabic chars, and collapse whitespace
+        val out = StringBuilder(expanded.length)
+        var lastWasSpace = true
+        for (i in 0 until expanded.length) {
+            val raw = expanded[i]
+            if (raw.isWhitespace()) {
+                if (!lastWasSpace && out.isNotEmpty()) {
+                    out.append(' ')
+                    lastWasSpace = true
+                }
+                continue
+            }
+            val mapped = when (raw) {
+                'إ', 'أ', 'آ', 'ٱ', 'ء' -> 'ا'
+                'ؤ' -> 'و'
+                'ئ', 'ى' -> 'ي'
+                'ة' -> 'ه'
+                else -> raw
+            }
+            if (mapped in '\u0621'..'\u064A') {
+                out.append(mapped)
+                lastWasSpace = false
+            }
+        }
+        if (out.isNotEmpty() && out[out.length - 1] == ' ') {
+            out.setLength(out.length - 1)
+        }
+        return out.toString()
     }
 
     /**
@@ -89,11 +139,9 @@ object FuzzyMatcher {
     fun skeletonWord(word: String): String {
         if (word.length <= 2) return word
         var w = word
-        // Handle Uthmani Waw-Alef before Taa Marbouta (الصلوه -> الصلاه, الزكوه -> الزكاه, الحيوه -> الحياه)
         if (w.endsWith("وه") && w.length >= 4) {
             w = w.substring(0, w.length - 2) + "اه"
         }
-        // Strip medial Alef 'ا' after the first character (or after 'ال' / 'وال' / 'فال' / 'بال' / 'لل' prefix)
         val prefixLen = when {
             w.startsWith("وال") || w.startsWith("فال") || w.startsWith("بال") || w.startsWith("كال") -> 3
             w.startsWith("ال") || w.startsWith("لل") -> 2
@@ -104,14 +152,12 @@ object FuzzyMatcher {
         sb.append(w, 0, prefixLen)
         for (i in prefixLen until w.length) {
             val ch = w[i]
-            // Keep final 'ا' if it is the very last letter of a short word, otherwise strip medial 'ا'
             if (ch != 'ا') {
                 sb.append(ch)
             }
         }
         return if (sb.length >= 2) sb.toString() else w
     }
-
 
     /**
      * Compares two normalized Arabic words, accounting for both exact Levenshtein similarity

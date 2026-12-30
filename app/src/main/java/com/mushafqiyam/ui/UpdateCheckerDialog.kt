@@ -13,10 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
+import com.mushafqiyam.ui.theme.AppIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -203,7 +201,7 @@ fun UpdateCheckerDialog(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("تحميل التحديث الآن", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             }
@@ -218,7 +216,7 @@ fun UpdateCheckerDialog(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                                Icon(AppIcons.OpenInBrowser, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("عرض صفحة الإصدار على GitHub", fontSize = 13.sp, color = colors.primary)
                             }
@@ -226,7 +224,7 @@ fun UpdateCheckerDialog(
 
                         is UpdateCheckResult.Error -> {
                             Icon(
-                                imageVector = Icons.Default.ErrorOutline,
+                                imageVector = AppIcons.ErrorOutline,
                                 contentDescription = null,
                                 tint = colors.error,
                                 modifier = Modifier.size(48.dp)

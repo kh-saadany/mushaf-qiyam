@@ -1,5 +1,6 @@
 package com.mushafqiyam
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -79,8 +80,20 @@ object MushafPageRepository {
     private val verseKeyToGlobalIndex = HashMap<Int, Int>(6236)
     private val surahInfoList = ArrayList<SurahInfo>(114)
 
-    // Keep at most 4 decoded page bitmaps in memory for smooth tablet two-page spreads
-    private val bitmapCache = LruCache<Int, ImageBitmap>(4)
+    // Adaptive decoded page cache: 2 pages (~18.6 MB) on phones / low-RAM devices,
+    // 4 pages (~37.2 MB) on tablets (>= 600dp) to support two-page spreads smoothly.
+    private var bitmapCache = LruCache<Int, ImageBitmap>(2)
+
+    @Synchronized
+    fun configureBitmapCacheForDevice(context: Context) {
+        val swDp = context.resources.configuration.smallestScreenWidthDp
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val isLowRam = am?.isLowRamDevice == true
+        val targetPages = if (swDp >= 600 && !isLowRam) 4 else 2
+        synchronized(bitmapCache) {
+            bitmapCache.resize(targetPages)
+        }
+    }
 
     /**
      * Fast, lightweight initialization (< 10ms) loading only verse and page metadata.
@@ -122,12 +135,6 @@ object MushafPageRepository {
             AppLogger.e(TAG, "Failed to initialize reader assets: ${e.message}")
             return false
         }
-    }
-
-    @Synchronized
-    fun initRepository(context: Context, onProgress: ((String) -> Unit)? = null): Boolean {
-        initMetadataLight(context)
-        return initReaderAssets(context, onProgress)
     }
 
     private fun loadQuranPagesMetadata(context: Context) {
@@ -327,6 +334,12 @@ object MushafPageRepository {
 
     fun getAvailableLocalPageCount(context: Context): Int {
         val targetDir = File(context.filesDir, PAGES_DIR_NAME)
+        val markerFile = File(targetDir, EXTRACTION_MARKER)
+        val lastPageFile = File(targetDir, "604.png")
+        if (markerFile.exists() && lastPageFile.exists() && lastPageFile.length() > 1000L) {
+            val recorded = markerFile.readText().trim().toIntOrNull()
+            if (recorded != null && recorded >= 600) return recorded
+        }
         return targetDir.listFiles { f -> f.name.endsWith(".png") }?.size ?: 0
     }
 

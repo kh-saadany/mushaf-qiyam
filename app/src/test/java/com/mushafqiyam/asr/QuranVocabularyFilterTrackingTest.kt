@@ -1,5 +1,6 @@
 package com.mushafqiyam.asr
 
+import com.mushafqiyam.FuzzyMatcher
 import com.mushafqiyam.MushafPageRepository
 import com.mushafqiyam.QuranVocabularyFilter
 import org.junit.After
@@ -357,5 +358,120 @@ class QuranVocabularyFilterTrackingTest {
             112,
             discoveredSurah
         )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun testMutaffifin83_6To10NeverJumpsToFatihahInFreeReadingOrWithoutRukuGap() {
+        val mutaffifinVerses = listOf(
+            MushafPageRepository.MushafVerse(
+                page = 587, surah = 83, surahName = "المطففين", ayah = 6,
+                text = "يَوْمَ يَقُومُ ٱلنَّاسُ لِرَبِّ ٱلْعَٰلَمِينَ",
+                cleanText = "يوم يقوم الناس لرب العلمين", globalIndex = 18
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 588, surah = 83, surahName = "المطففين", ayah = 7,
+                text = "كَلَّآ إِنَّ كِتَٰبَ ٱلْفُجَّارِ لَفِى سِجِّينٍۢ",
+                cleanText = "كلا ان كتب الفجار لفي سجين", globalIndex = 19
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 588, surah = 83, surahName = "المطففين", ayah = 8,
+                text = "وَمَآ أَدْرَىٰكَ مَا سِجِّينٌۭ",
+                cleanText = "وما ادريك ما سجين", globalIndex = 20
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 588, surah = 83, surahName = "المطففين", ayah = 9,
+                text = "كِتَٰبٌۭ مَّرْقُومٌۭ",
+                cleanText = "كتب مرقوم", globalIndex = 21
+            ),
+            MushafPageRepository.MushafVerse(
+                page = 588, surah = 83, surahName = "المطففين", ayah = 10,
+                text = "وَيْلٌۭ يَوْمَئِذٍۢ لِّلْمُكَذِّبِينَ",
+                cleanText = "ويل يومئذ للمكذبين", globalIndex = 22
+            )
+        )
+        val combined = testVerses + mutaffifinVerses
+        val allVersesField = MushafPageRepository::class.java.getDeclaredField("allVersesList")
+        allVersesField.isAccessible = true
+        (allVersesField.get(MushafPageRepository) as ArrayList<MushafPageRepository.MushafVerse>).apply {
+            clear()
+            addAll(combined)
+        }
+        val keyMapField = MushafPageRepository::class.java.getDeclaredField("verseKeyToGlobalIndex")
+        keyMapField.isAccessible = true
+        (keyMapField.get(MushafPageRepository) as HashMap<Int, Int>).apply {
+            clear()
+            combined.forEach { v -> put(v.surah * 1000 + v.ayah, v.globalIndex) }
+        }
+        val loadedField = QuranVocabularyFilter::class.java.getDeclaredField("isFullMushafLoaded")
+        loadedField.isAccessible = true
+        loadedField.setBoolean(QuranVocabularyFilter, false)
+        QuranVocabularyFilter.initializeFullMushaf(combined)
+
+        // Exact cumulative stream from field log 06:27:42 containing "العالمين" ... 14 words ... "ويل يومئذ"
+        val rollingFrames = listOf(
+            "يوم يقوم الناس لرب العالمين",
+            "يوم يقوم الناس لرب العالمين كلا ان كتاب الفجار لفي سجين",
+            "لرب العالمين كلا ان كتاب الفجار لفي سجين وما ادراك ما سجين كتاب مرقوم",
+            "لرب العالمين كلا ان كتاب الفجار لفي سجين وما ادراك ما سجين كتاب مرقوم ويل يومئذ",
+            "لرب العالمين كلا ان كتاب الفجار لفي سجين وما ادراك ما سجين كتاب مرقوم ويل يومئذ للمكذبين"
+        )
+
+        // 1. Free Reading / Memorization mode
+        QuranVocabularyFilter.resetPointerToSurahAyah(83, 6)
+        for (frame in rollingFrames) {
+            val res = QuranVocabularyFilter.filterAndTrackFullMushaf(frame, isPrayerMode = false)
+            assertFalse(
+                "Must NEVER jump from Al-Mutaffifin to Al-Fatihah in Free Reading (got ${res.matchedVerse?.surah}:${res.matchedVerse?.ayah})",
+                res.matchedVerse?.surah == 1
+            )
+        }
+
+        // 2. Prayer mode WITHOUT 10s Ruku gap (continuous Surah recitation)
+        QuranVocabularyFilter.resetPointerToSurahAyah(83, 6)
+        for (frame in rollingFrames) {
+            val res = QuranVocabularyFilter.filterAndTrackFullMushaf(frame, isPrayerMode = true)
+            assertFalse(
+                "Must NEVER jump from Al-Mutaffifin to Al-Fatihah mid-Surah without 10s Ruku gap (got ${res.matchedVerse?.surah}:${res.matchedVerse?.ayah})",
+                res.matchedVerse?.surah == 1
+            )
+        }
+    }
+
+    @Test
+    fun testPrayerModeSwitchesToFatihahOnlyAfter10sRukuGap() {
+        val lastSpeechField = QuranVocabularyFilter::class.java.getDeclaredField("lastMatchedSpeechTimeMs")
+        lastSpeechField.isAccessible = true
+        val lockTimeField = QuranVocabularyFilter::class.java.getDeclaredField("lastPointerLockTimeMs")
+        lockTimeField.isAccessible = true
+
+        // 1. In Free Reading mode, even after 15s pause, direct Rakah-Fatihah shortcut must stay disabled
+        QuranVocabularyFilter.resetPointerToSurahAyah(79, 40)
+        val now = System.currentTimeMillis()
+        lockTimeField.setLong(QuranVocabularyFilter, now - 15000L)
+        lastSpeechField.setLong(QuranVocabularyFilter, now - 15000L)
+        val freeRes = QuranVocabularyFilter.filterAndTrackFullMushaf("الحمد لله رب العالمين", isPrayerMode = false)
+        assertFalse("Free reading must not trigger immediate 1-frame Rakah jump to Fatihah", freeRes.matchedVerse?.surah == 1)
+
+        // 2. In Prayer mode WITH < 10s elapsed (e.g. 3s pause), must NOT jump to Fatihah
+        QuranVocabularyFilter.resetPointerToSurahAyah(79, 40)
+        lockTimeField.setLong(QuranVocabularyFilter, now - 5000L)
+        lastSpeechField.setLong(QuranVocabularyFilter, now - 3000L)
+        val shortPauseRes = QuranVocabularyFilter.filterAndTrackFullMushaf("الحمد لله رب العالمين", isPrayerMode = true)
+        assertFalse("Prayer mode must NOT jump to Fatihah after only 3s pause (< 10s Ruku gap)", shortPauseRes.matchedVerse?.surah == 1)
+
+        // 3. In Prayer mode WITH >= 10s Ruku/Sujud gap (e.g. 12s elapsed), MUST switch to Al-Fatihah 1:2
+        lastSpeechField.setLong(QuranVocabularyFilter, System.currentTimeMillis() - 12000L)
+        val validRakahRes = QuranVocabularyFilter.filterAndTrackFullMushaf("الحمد لله رب العالمين", isPrayerMode = true)
+        assertEquals(1, validRakahRes.matchedVerse?.surah)
+        assertEquals(2, validRakahRes.matchedVerse?.ayah)
+    }
+
+    @Test
+    fun testFastNormalizeArabicPreservesUthmaniAndMuqattaatEquivalence() {
+        assertEquals("بسم الله الرحمن الرحيم", FuzzyMatcher.normalizeArabic("\uFEFFبِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ"))
+        assertEquals("الف لام ميم", FuzzyMatcher.normalizeArabic("الٓمٓ"))
+        assertEquals("كاف ها يا عين صاد", FuzzyMatcher.normalizeArabic("كٓهيعٓصٓ"))
+        assertEquals("ان الانسن لفي خسر", FuzzyMatcher.normalizeArabic("إِنَّ ٱلْإِنسَٰنَ لَفِى خُسْرٍ"))
     }
 }

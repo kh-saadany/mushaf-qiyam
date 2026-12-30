@@ -12,12 +12,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.Mic
+import com.mushafqiyam.ui.theme.AppIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -233,7 +229,7 @@ fun SearchScreen(
                                 }
                             ) {
                                 Icon(
-                                    imageVector = if (isVoiceListening) Icons.Default.GraphicEq else Icons.Outlined.Mic,
+                                    imageVector = if (isVoiceListening) AppIcons.GraphicEq else AppIcons.MicNone,
                                     contentDescription = "البحث الصوتي",
                                     tint = if (isVoiceListening) extra.listeningWaveAccent else colors.primary,
                                     modifier = Modifier.size(24.dp)
@@ -280,7 +276,7 @@ fun SearchScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Icon(
-                                    imageVector = Icons.Default.Mic,
+                                    imageVector = AppIcons.Mic,
                                     contentDescription = null,
                                     tint = colors.secondary,
                                     modifier = Modifier.size(20.dp)
@@ -310,7 +306,7 @@ fun SearchScreen(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(AppIcons.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("إيقاف", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
@@ -493,7 +489,7 @@ fun SearchScreen(
                                                 modifier = Modifier.weight(1f)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Default.History,
+                                                    imageVector = AppIcons.History,
                                                     contentDescription = null,
                                                     tint = colors.secondary,
                                                     modifier = Modifier.size(18.dp)

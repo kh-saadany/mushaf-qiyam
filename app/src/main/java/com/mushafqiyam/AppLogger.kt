@@ -1,9 +1,9 @@
 package com.mushafqiyam
 
 import android.util.Log
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -17,18 +17,32 @@ data class LogEntry(
 )
 
 /**
- * AppLogger: Centralized thread-safe logger that routes logs
- * to Android Logcat AND an in-app StateFlow for live diagnostic viewing.
+ * AppLogger: Centralized thread-safe logger that routes logs to Android Logcat
+ * and O(1) ring buffers, allocating UI list snapshots ONLY while observed.
  */
 object AppLogger {
 
     internal const val MAX_UI_ENTRIES = 150
     internal const val MAX_COPY_ENTRIES = 1500
 
-    private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
-    val logs: StateFlow<List<LogEntry>> = _logs.asStateFlow()
-
+    private val uiBuffer = ArrayDeque<LogEntry>(MAX_UI_ENTRIES)
     private val copyBuffer = ArrayDeque<LogEntry>(MAX_COPY_ENTRIES)
+    private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
+
+    val logs: StateFlow<List<LogEntry>> = object : StateFlow<List<LogEntry>> {
+        override val replayCache: List<List<LogEntry>>
+            get() = listOf(value)
+
+        override val value: List<LogEntry>
+            get() = synchronized(this@AppLogger) { uiBuffer.toList() }
+
+        override suspend fun collect(collector: FlowCollector<List<LogEntry>>): Nothing {
+            synchronized(this@AppLogger) {
+                _logs.value = uiBuffer.toList()
+            }
+            _logs.collect(collector)
+        }
+    }
 
     private val dateFormat = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat {
@@ -45,12 +59,14 @@ object AppLogger {
             }
             copyBuffer.addLast(entry)
 
-            val currentList = _logs.value.toMutableList()
-            if (currentList.size >= MAX_UI_ENTRIES) {
-                currentList.removeAt(0)
+            if (uiBuffer.size >= MAX_UI_ENTRIES) {
+                uiBuffer.removeFirst()
             }
-            currentList.add(entry)
-            _logs.value = currentList
+            uiBuffer.addLast(entry)
+
+            if (_logs.subscriptionCount.value > 0) {
+                _logs.value = uiBuffer.toList()
+            }
         }
     }
 
@@ -79,6 +95,7 @@ object AppLogger {
     fun clear() {
         synchronized(this) {
             copyBuffer.clear()
+            uiBuffer.clear()
             _logs.value = emptyList()
         }
     }

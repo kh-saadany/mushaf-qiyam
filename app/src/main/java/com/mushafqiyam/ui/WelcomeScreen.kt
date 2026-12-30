@@ -10,11 +10,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.AutoStories
+import com.mushafqiyam.ui.theme.AppIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,6 +43,7 @@ fun WelcomeScreen(
     onStartRecitation: () -> Unit,
     onStartPrayer: () -> Unit = {},
     onOpenSettings: () -> Unit,
+    onOpenUserGuide: () -> Unit = {},
     onOpenSearch: () -> Unit,
     onOpenBookmarks: () -> Unit,
     themeMode: AppThemeMode = AppThemeMode.LIGHT,
@@ -172,7 +172,7 @@ fun WelcomeScreen(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Bookmark,
+                                imageVector = AppIcons.Bookmark,
                                 contentDescription = null,
                                 tint = colors.secondary,
                                 modifier = Modifier.size(18.dp)
@@ -255,7 +255,7 @@ fun WelcomeScreen(
                         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.AutoStories,
+                            imageVector = AppIcons.AutoStories,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
@@ -326,7 +326,7 @@ fun WelcomeScreen(
                             modifier = Modifier.padding(horizontal = 12.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Bookmark,
+                                imageVector = AppIcons.Bookmark,
                                 contentDescription = null,
                                 tint = colors.primary,
                                 modifier = Modifier.size(18.dp)
@@ -346,37 +346,75 @@ fun WelcomeScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Tertiary Action: Centered Settings Tonal Button
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth(0.6f)
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenSettings),
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.surfaceVariant,
-                    border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f))
+                // Tertiary Actions: Settings & User Guide
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 14.dp)
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenSettings),
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surfaceVariant,
+                        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "الإعدادات",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "الإعدادات",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenUserGuide),
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surfaceVariant,
+                        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.6f))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.HelpOutline,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "دليل الاستخدام",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 

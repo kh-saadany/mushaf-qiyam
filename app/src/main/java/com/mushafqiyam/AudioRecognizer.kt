@@ -12,7 +12,6 @@ import com.mushafqiyam.asr.StreamingAsrEngine
 import com.mushafqiyam.asr.TilawaModelManager
 import com.mushafqiyam.asr.TilawaModelTier
 import com.mushafqiyam.asr.TilawaV3Engine
-import com.mushafqiyam.asr.TilawaV3PhonemeProjector
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -101,10 +100,14 @@ class AudioRecognizer(
     @Volatile
     private var diagDroppedChunks: Int = 0
 
-    // Callbacks for UI updates
+    // Thread-safe callbacks for UI updates
+    @Volatile
     var onAudioLevel: ((Float) -> Unit)? = null
+    @Volatile
     var onPartialResult: ((String) -> Unit)? = null
+    @Volatile
     var onError: ((String) -> Unit)? = null
+    @Volatile
     var onMemoryUpdate: ((String) -> Unit)? = null
 
     private fun resolveFilePath(modelDirInAssets: String, fileName: String): String? {
@@ -279,12 +282,6 @@ class AudioRecognizer(
             mainHandler.post { onMemoryUpdate?.invoke(memStr) }
         } catch (_: Throwable) {}
     }
-
-    /**
-     * Projects `tilawa-atomic-v3` token strings into canonical base Arabic words.
-     */
-    fun projectPhonemesToCanonical(rawPhonemes: String): String =
-        TilawaV3PhonemeProjector.project(rawPhonemes)
 
     private fun enqueuePcmChunk(samples: FloatArray, readSamples: Int) {
         val copy = samples.copyOf(readSamples)

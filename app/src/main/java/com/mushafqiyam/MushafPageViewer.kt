@@ -59,6 +59,7 @@ fun MushafPageViewer(
     onFiveTap: () -> Unit,
     wordProgress: Float = 0f,
     activeLineNumber: Int = -1,
+    isListening: Boolean = false,
     isPrayerMode: Boolean = false,
     plannedTargetVerse: Triple<Int, Int, Int>? = null,
     onAyahLongPressed: ((page: Int, surah: Int, ayah: Int) -> Unit)? = null,
@@ -68,10 +69,11 @@ fun MushafPageViewer(
         if (isScrollMode) {
             val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = (currentPage - 1).coerceIn(0, 603))
             var viewportHeight by remember { mutableIntStateOf(0) }
-            var itemHeight by remember { mutableIntStateOf(0) }
+            var viewportWidth by remember { mutableIntStateOf(0) }
+            val estimatedPageHeight = if (viewportWidth > 0) (viewportWidth * 1941f / 1200f).toInt() else 0
 
-            LaunchedEffect(currentPage, activeSurah, activeAyah, activeLineNumber, (wordProgress * 100).toInt(), itemHeight, viewportHeight) {
-                if (itemHeight > 0 && viewportHeight > 0) {
+            LaunchedEffect(currentPage, activeSurah, activeAyah, activeLineNumber, estimatedPageHeight, viewportHeight) {
+                if (estimatedPageHeight > 0 && viewportHeight > 0) {
                     val (currentLine, _) = if (activeLineNumber > 0) {
                         val lines = MushafPageRepository.getPageLines(currentPage)
                         val line = lines.firstOrNull { it.lineNumber == activeLineNumber && it.boxes.any { b -> b.surah == activeSurah && b.ayah == activeAyah } }
@@ -84,12 +86,10 @@ fun MushafPageViewer(
                     } else {
                         MushafPageRepository.findAyahLinesOnPage(currentPage, activeSurah, activeAyah, wordProgress)
                     }
-                    val targetNormTop = currentLine?.normTop 
+                    val targetNormTop = currentLine?.normTop
                         ?: MushafPageRepository.getAyahBoxesOnPage(currentPage, activeSurah, activeAyah).firstOrNull()?.normTop
                     if (targetNormTop != null) {
-                        val yInPage = targetNormTop * itemHeight
-                        // Top-Third Focus: place the active line at ~30% from the top of the viewport
-                        // This leaves ~70% below for the rest of the verse and upcoming verses.
+                        val yInPage = targetNormTop * estimatedPageHeight
                         val offset = (yInPage - (viewportHeight * 0.30f)).toInt()
                         val targetIndex = (currentPage - 1).coerceIn(0, 603)
                         val pageDiff = kotlin.math.abs(lazyListState.firstVisibleItemIndex - targetIndex)
@@ -107,15 +107,14 @@ fun MushafPageViewer(
                     state = lazyListState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .onGloballyPositioned { viewportHeight = it.size.height }
+                        .onGloballyPositioned {
+                            viewportHeight = it.size.height
+                            viewportWidth = it.size.width
+                        }
                 ) {
                     items(604) { index ->
                         val pageNum = index + 1
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onGloballyPositioned { itemHeight = it.size.height }
-                        ) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 MushafSinglePageCanvas(
                                     pageNumber = pageNum,
@@ -123,6 +122,7 @@ fun MushafPageViewer(
                                     activeAyah = activeAyah,
                                     wordProgress = wordProgress,
                                     activeLineNumber = activeLineNumber,
+                                    isListening = isListening,
                                     onTapAyah = { s, a -> onAyahTapped(pageNum, s, a) },
                                     onLongPressAyah = { s, a -> onAyahLongPressed?.invoke(pageNum, s, a) },
                                     onFiveTap = onFiveTap
@@ -179,6 +179,7 @@ fun MushafPageViewer(
                                         activeAyah = activeAyah,
                                         wordProgress = wordProgress,
                                         activeLineNumber = activeLineNumber,
+                                        isListening = isListening,
                                         onTapAyah = { s, a -> onAyahTapped(rightPage, s, a) },
                                         onLongPressAyah = { s, a -> onAyahLongPressed?.invoke(rightPage, s, a) },
                                         onFiveTap = onFiveTap
@@ -193,6 +194,7 @@ fun MushafPageViewer(
                                         activeAyah = activeAyah,
                                         wordProgress = wordProgress,
                                         activeLineNumber = activeLineNumber,
+                                        isListening = isListening,
                                         onTapAyah = { s, a -> onAyahTapped(leftPage, s, a) },
                                         onLongPressAyah = { s, a -> onAyahLongPressed?.invoke(leftPage, s, a) },
                                         onFiveTap = onFiveTap
@@ -241,6 +243,7 @@ fun MushafPageViewer(
                                 activeAyah = activeAyah,
                                 wordProgress = wordProgress,
                                 activeLineNumber = activeLineNumber,
+                                isListening = isListening,
                                 onTapAyah = { s, a -> onAyahTapped(pageNumber, s, a) },
                                 onLongPressAyah = { s, a -> onAyahLongPressed?.invoke(pageNumber, s, a) },
                                 onFiveTap = onFiveTap
@@ -331,6 +334,7 @@ private fun MushafSinglePageCanvas(
     activeAyah: Int,
     wordProgress: Float = 0f,
     activeLineNumber: Int = -1,
+    isListening: Boolean = false,
     onTapAyah: (surah: Int, ayah: Int) -> Unit,
     onLongPressAyah: ((surah: Int, ayah: Int) -> Unit)? = null,
     onFiveTap: () -> Unit
@@ -391,7 +395,9 @@ private fun MushafSinglePageCanvas(
     }
 
     var tapCount by remember { mutableIntStateOf(0) }
-    var lastTapTime by remember { mutableStateOf(0L) }
+    var lastTapTime by remember { mutableLongStateOf(0L) }
+    var prevTapOffset by remember { mutableStateOf(Offset.Zero) }
+    val currentIsListening by rememberUpdatedState(isListening)
 
     val extra = LocalMushafColors.current
     val colors = MaterialTheme.colorScheme
@@ -438,22 +444,38 @@ private fun MushafSinglePageCanvas(
                     detectTapGestures(
                         onTap = { tapOffset ->
                             val now = System.currentTimeMillis()
-                            if (now - lastTapTime < 500) {
+                            val prevOffsetSnapshot = prevTapOffset
+                            if (now - lastTapTime < 450L) {
                                 tapCount++
                             } else {
                                 tapCount = 1
                             }
                             lastTapTime = now
+                            prevTapOffset = tapOffset
 
                             if (tapCount >= 5) {
                                 tapCount = 0
                                 onFiveTap()
-                            } else if (tapCount == 1 && size.width > 0 && size.height > 0) {
+                            } else if (!currentIsListening && tapCount == 1 && size.width > 0 && size.height > 0) {
                                 val normX = (tapOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
                                 val normY = (tapOffset.y / size.height.toFloat()).coerceIn(0f, 1f)
                                 val hit = MushafPageRepository.findTappedAyah(pageNumber, normX, normY)
                                 if (hit != null) {
                                     onTapAyah(hit.first, hit.second)
+                                }
+                            } else if (currentIsListening && tapCount == 2 && size.width > 0 && size.height > 0) {
+                                // Guard against accidental single touches while actively listening:
+                                // require a deliberate double-tap within 450ms and 72dp radius.
+                                val dx = tapOffset.x - prevOffsetSnapshot.x
+                                val dy = tapOffset.y - prevOffsetSnapshot.y
+                                val maxSlopPx = 72.dp.toPx()
+                                if (dx * dx + dy * dy <= maxSlopPx * maxSlopPx) {
+                                    val normX = (tapOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    val normY = (tapOffset.y / size.height.toFloat()).coerceIn(0f, 1f)
+                                    val hit = MushafPageRepository.findTappedAyah(pageNumber, normX, normY)
+                                    if (hit != null) {
+                                        onTapAyah(hit.first, hit.second)
+                                    }
                                 }
                             }
                         },

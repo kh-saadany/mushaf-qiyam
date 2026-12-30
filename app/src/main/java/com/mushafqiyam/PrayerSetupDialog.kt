@@ -37,6 +37,7 @@ import com.mushafqiyam.asr.DeviceCapabilityAdvisor
 import com.mushafqiyam.asr.TilawaModelManager
 import com.mushafqiyam.asr.TilawaModelTier
 import com.mushafqiyam.asr.UpgradeRecommendation
+import com.mushafqiyam.ui.theme.AppIcons
 import com.mushafqiyam.ui.theme.AppThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,6 +55,7 @@ fun PrayerSetupDialog(
     onDismiss: () -> Unit,
     onSaveOnly: ((PrayerSessionConfig) -> Unit)? = null,
     onCheckForUpdate: () -> Unit = {},
+    onOpenUserGuide: () -> Unit = {},
     onSwitchModelTier: (suspend (TilawaModelTier) -> Boolean)? = null,
     onDeleteFullModel: (suspend () -> Boolean)? = null,
     onStartPrayer: (PrayerSessionConfig) -> Unit
@@ -300,42 +302,68 @@ fun PrayerSetupDialog(
                         color = colors.surfaceVariant,
                         border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.5f))
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column {
-                                Text(
-                                    text = "مصحف القيام",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = colors.onSurface
-                                )
-                                Text(
-                                    text = "الإصدار: $appVersion",
-                                    fontSize = 12.sp,
-                                    color = colors.onSurfaceVariant
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "مصحف القيام",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        text = "الإصدار: $appVersion",
+                                        fontSize = 12.sp,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = onCheckForUpdate,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    border = BorderStroke(1.dp, colors.primary),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "التحقق من التحديث",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
 
                             OutlinedButton(
-                                onClick = onCheckForUpdate,
+                                onClick = onOpenUserGuide,
+                                modifier = Modifier.fillMaxWidth().height(36.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                border = BorderStroke(1.dp, colors.primary),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                border = BorderStroke(1.dp, colors.outline),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Refresh,
+                                    imageVector = AppIcons.HelpOutline,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "التحقق من التحديث",
+                                    text = "دليل الاستخدام",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 )

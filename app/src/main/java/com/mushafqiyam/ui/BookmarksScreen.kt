@@ -10,11 +10,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.DeleteOutline
+import com.mushafqiyam.ui.theme.AppIcons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -108,7 +105,7 @@ fun BookmarksScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Bookmark,
+                                    imageVector = AppIcons.Bookmark,
                                     contentDescription = null,
                                     tint = colors.secondary,
                                     modifier = Modifier.size(20.dp)
@@ -210,7 +207,7 @@ fun BookmarksScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.BookmarkBorder,
+                                    imageVector = AppIcons.BookmarkBorder,
                                     contentDescription = null,
                                     tint = colors.onSurfaceVariant,
                                     modifier = Modifier.size(48.dp)
@@ -298,7 +295,7 @@ private fun BookmarkItemCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Bookmark,
+                        imageVector = AppIcons.Bookmark,
                         contentDescription = null,
                         tint = colors.secondary,
                         modifier = Modifier.size(18.dp)
@@ -330,7 +327,7 @@ private fun BookmarkItemCard(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
+                        imageVector = AppIcons.DeleteOutline,
                         contentDescription = "حذف المرجعية",
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)

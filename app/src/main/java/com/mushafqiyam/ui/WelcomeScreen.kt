@@ -20,7 +20,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -112,21 +111,17 @@ fun WelcomeScreen(
 
                 Spacer(modifier = Modifier.height(28.dp))
 
-                // Brand Emblem Squircle
+                // Brand Emblem Squircle (uses approved warm-cream launcher artwork cleanly across all themes)
                 Box(
                     modifier = Modifier
                         .size(84.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(Color(0xFF232B24), Color(0xFF151A16))
-                            )
-                        )
-                        .border(1.dp, Color(0xFF9E7348), RoundedCornerShape(22.dp)),
+                        .background(Color(0xFFF6F2E6))
+                        .border(1.dp, colors.outline.copy(alpha = 0.7f), RoundedCornerShape(22.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.mipmap.ic_launcher_foreground),
+                        painter = painterResource(id = R.drawable.welcome_brand_icon),
                         contentDescription = "شعار مصحف القيام",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
